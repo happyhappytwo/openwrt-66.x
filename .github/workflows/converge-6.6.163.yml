@@ -92,7 +92,7 @@ jobs:
           curl -fsSL -o "target/linux/generic/backport-6.6/713-v6.9-05-net-phy-qcom-detach-qca808x-PHY-driver-from-at803x.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/713-v6.9-05-net-phy-qcom-detach-qca808x-PHY-driver-from-at803x.patch"
           curl -fsSL -o "target/linux/generic/backport-6.6/716-v6.9-04-net-phy-qcom-move-more-function-to-shared-library.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/716-v6.9-04-net-phy-qcom-move-more-function-to-shared-library.patch"
           curl -fsSL -o "target/linux/generic/backport-6.6/716-v6.9-06-net-phy-provide-whether-link-has-changed-in-c37_read.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/716-v6.9-06-net-phy-provide-whether-link-has-changed-in-c37_read.patch"
-          curl -fsSL -o "target/linux/generic/backport-6.6/718-v6.9-net-phy-qcom-at803x-fix-kernel-panic-with-at8031_pro.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/718-v6.9-net-phy-qcom-at8031_pro.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/718-v6.9-net-phy-qcom-at803x-fix-kernel-panic-with-at8031_pro.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/718-v6.9-net-phy-qcom-at803x-fix-kernel-panic-with-at8031_pro.patch"
 
           echo "===== REPLACE hack/pending/qualcommax patches ====="
           curl -fsSL -o "target/linux/generic/hack-6.6/200-tools_portability.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/hack-6.6/200-tools_portability.patch"
