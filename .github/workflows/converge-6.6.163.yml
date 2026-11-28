@@ -1,0 +1,125 @@
+name: Converge patch stack for Linux 6.6.163
+
+on:
+  push:
+    branches:
+      - kernel-6.6.163-upgrade
+
+permissions:
+  contents: write
+
+jobs:
+  converge:
+    if: "!contains(github.event.head_commit.message, '[kernel-6.6.163-converged]')"
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: kernel-6.6.163-upgrade
+
+      - name: Apply converged patch stack and Kconfig seed
+        run: |
+          set -e
+          echo "===== DELETE conflicting patches ====="
+          rm -f "target/linux/generic/backport-6.6/702-01-v6.7-net-phy-aquantia-move-to-separate-directory.patch"
+          rm -f "target/linux/generic/backport-6.6/713-v6.9-01-net-phy-move-at803x-PHY-driver-to-dedicated-director.patch"
+          rm -f "target/linux/generic/backport-6.6/751-01-STABLE-net-ethernet-mediatek-split-tx-and-rx-fields-in-mtk_.patch"
+          rm -f "target/linux/generic/backport-6.6/751-02-STABLE-net-ethernet-mediatek-use-QDMA-instead-of-ADMAv2-on-.patch"
+          rm -f "target/linux/generic/backport-6.6/752-04-v6.6-net-ethernet-mtk_wed-check-update_wo_rx_stats-in-mtk.patch"
+          rm -f "target/linux/generic/backport-6.6/752-24-v6.8-net-ethernet-mtk_wed-add-support-for-devices-with-mo.patch"
+          rm -f "target/linux/generic/backport-6.6/752-25-v6.10-net-ethernet-mtk_eth_soc-handle-dma-buffer-size-soc-.patch"
+          rm -f "target/linux/generic/backport-6.6/752-26-v6.10-net-ethernet-mtk_eth_soc-ppe-add-support-for-multipl.patch"
+          rm -f "target/linux/generic/backport-6.6/752-27-v6.10-net-ethernet-mtk_eth_soc-ppe-prevent-ppe-update-for-.patch"
+          rm -f "target/linux/generic/backport-6.6/790-41-v6.10-net-dsa-mt7530-rename-mt753x_bpdu_port_fw-enum-to-mt.patch"
+          rm -f "target/linux/generic/backport-6.6/801-v6.11-gpio-mmio-do-not-calculate-bgpio_bits-via-ngpios.patch"
+          rm -f "target/linux/generic/backport-6.6/818-v6.8-of-device-Export-of_device_make_bus_id.patch"
+          rm -f "target/linux/generic/backport-6.6/819-v6.8-0001-nvmem-Move-of_nvmem_layout_get_container-in-another-.patch"
+          rm -f "target/linux/generic/backport-6.6/819-v6.8-0002-nvmem-Create-a-header-for-internal-sharing.patch"
+          rm -f "target/linux/generic/backport-6.6/819-v6.8-0003-nvmem-Simplify-the-add_cells-hook.patch"
+          rm -f "target/linux/generic/backport-6.6/819-v6.8-0004-nvmem-Move-and-rename-fixup_cell_info.patch"
+          rm -f "target/linux/generic/backport-6.6/819-v6.8-0005-nvmem-core-Rework-layouts-to-become-regular-devices.patch"
+          rm -f "target/linux/generic/backport-6.6/819-v6.8-0010-nvmem-core-add-nvmem_dev_size-helper.patch"
+          rm -f "target/linux/generic/backport-6.6/819-v6.8-0011-nvmem-u-boot-env-use-nvmem_add_one_cell-nvmem-subsys.patch"
+          rm -f "target/linux/generic/backport-6.6/819-v6.8-0012-nvmem-u-boot-env-use-nvmem-device-helpers.patch"
+          rm -f "target/linux/generic/backport-6.6/819-v6.8-0013-nvmem-u-boot-env-improve-coding-style.patch"
+          rm -f "target/linux/generic/hack-6.6/750-net-pcs-mtk-lynxi-workaround-2500BaseX-no-an.patch"
+          rm -f "target/linux/generic/pending-6.6/360-selftests-bpf-portability-of-unprivileged-tests.patch"
+          rm -f "target/linux/generic/pending-6.6/620-net_sched-codel-do-not-defer-queue-length-update.patch"
+          rm -f "target/linux/generic/pending-6.6/704-netfilter-nf_tables-fix-bidirectional-offload-regres.patch"
+          rm -f "target/linux/generic/pending-6.6/710-bridge-add-knob-for-filtering-rx-tx-BPDU-pack.patch"
+          rm -f "target/linux/generic/pending-6.6/734-net-ethernet-mediatek-Allow-gaps-in-MAC-allocation.patch"
+          rm -f "target/linux/generic/pending-6.6/980-tools-thermal-tmon-Fix-compilation-warning-for-wrong.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/0600-1-qca-nss-ecm-support-CORE.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/0600-2-qca-nss-ecm-support-PPPOE-offload.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/0600-4-qca-nss-ecm-support-net-bonding-over-LAG-interface.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/0600-7-qca-nss-ecm-fix-IPv6-user-route-change-event-calls.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/0601-1-qca-add-nss-bridge-mgr-support.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/0603-3-qca-nss-clients-add-PPTP-support.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/0603-5-qca-nss-clients-add-vxlan-support.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/0603-6-qca-nss-clients-add-l2tp-offloading-support.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/0604-1-qca-add-mcs-support.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/0606-1-qca-nss-ecm-bridge-Fixes-for-Bridge-VLAN-Filtering.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/9990-1-qca-skb_recycler-support.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/9991-arm64-dts-qcom-disable-swiotlb-for-64mb-savings.patch"
+          rm -f "target/linux/qualcommax/patches-6.6/9999-add-nss-macsec.patch"
+
+          echo "===== REPLACE with OpenWrt 24.10 (6.6.159) patches ====="
+          curl -fsSL -o "target/linux/generic/backport-6.6/707-v6.8-02-net-phy-at803x-move-disable-WOL-to-specific-at8031-p.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/707-v6.8-02-net-phy-at803x-move-disable-WOL-to-specific-at8031-p.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/707-v6.8-03-net-phy-at803x-raname-hw_stats-functions-to-qca83xx-.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/707-v6.8-03-net-phy-at803x-raname-hw_stats-functions-to-qca83xx-.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/707-v6.8-04-net-phy-at803x-move-qca83xx-specific-check-in-dedica.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/707-v6.8-04-net-phy-at803x-move-qca83xx-specific-check-in-dedica.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/707-v6.8-05-net-phy-at803x-move-specific-DT-option-for-at8031-to.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/707-v6.8-05-net-phy-at803x-move-specific-DT-option-for-at8031-to.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/707-v6.8-06-net-phy-at803x-move-specific-at8031-probe-mode-check.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/707-v6.8-06-net-phy-at803x-move-specific-at8031-probe-mode-check.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/707-v6.8-07-net-phy-at803x-move-specific-at8031-config_init-to-d.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/707-v6.8-07-net-phy-at803x-move-specific-at8031-config_init-to-d.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/707-v6.8-08-net-phy-at803x-move-specific-at8031-WOL-bits-to-dedi.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/707-v6.8-08-net-phy-at803x-move-specific-at8031-WOL-bits-to-dedi.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/707-v6.8-09-net-phy-at803x-move-specific-at8031-config_intr-to-d.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/707-v6.8-09-net-phy-at803x-move-specific-at8031-config_intr-to-d.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/707-v6.8-10-net-phy-at803x-make-at8031-related-DT-functions-name.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/707-v6.8-10-net-phy-at803x-make-at8031-related-DT-functions-name.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/707-v6.8-11-net-phy-at803x-move-at8031-functions-in-dedicated-se.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/707-v6.8-11-net-phy-at803x-move-at8031-functions-in-dedicated-se.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/707-v6.8-12-net-phy-at803x-move-at8035-specific-DT-parse-to-dedi.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/707-v6.8-12-net-phy-at803x-move-at8035-specific-DT-parse-to-dedi.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/707-v6.8-13-net-phy-at803x-drop-specific-PHY-ID-check-from-cable.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/707-v6.8-13-net-phy-at803x-drop-specific-PHY-ID-check-from-cable.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/708-v6.8-01-net-phy-at803x-move-specific-qca808x-config_aneg-to-.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/708-v6.8-01-net-phy-at803x-move-specific-qca808x-config_aneg-to-.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/708-v6.8-02-net-phy-at803x-make-read-specific-status-function-mo.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/708-v6.8-02-net-phy-at803x-make-read-specific-status-function-mo.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/709-v6.8-01-net-phy-at803x-remove-extra-space-after-cast.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/709-v6.8-01-net-phy-at803x-remove-extra-space-after-cast.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/709-v6.8-02-net-phy-at803x-replace-msleep-1-with-usleep_range.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/709-v6.8-02-net-phy-at803x-replace-msleep-1-with-usleep_range.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/710-v6.8-net-phy-at803x-better-align-function-varibles-to-ope.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/710-v6.8-net-phy-at803x-better-align-function-varibles-to-ope.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/711-v6.8-01-net-phy-at803x-generalize-cdt-fault-length-function.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/711-v6.8-01-net-phy-at803x-generalize-cdt-fault-length-function.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/711-v6.8-02-net-phy-at803x-refactor-qca808x-cable-test-get-statu.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/711-v6.8-02-net-phy-at803x-refactor-qca808x-cable-test-get-statu.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/711-v6.8-03-net-phy-at803x-add-support-for-cdt-cross-short-test-.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/711-v6.8-03-net-phy-at803x-add-support-for-cdt-cross-short-test-.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/711-v6.8-04-net-phy-at803x-make-read_status-more-generic.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/711-v6.8-04-net-phy-at803x-make-read_status-more-generic.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/712-v6.9-net-phy-at803x-add-LED-support-for-qca808x.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/712-v6.9-net-phy-at803x-add-LED-support-for-qca808x.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/713-v6.9-02-net-phy-qcom-create-and-move-functions-to-shared-lib.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/713-v6.9-02-net-phy-qcom-create-and-move-functions-to-shared-lib.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/713-v6.9-03-net-phy-qcom-deatch-qca83xx-PHY-driver-from-at803x.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/713-v6.9-03-net-phy-qcom-deatch-qca83xx-PHY-driver-from-at803x.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/713-v6.9-04-net-phy-qcom-move-additional-functions-to-shared-lib.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/713-v6.9-04-net-phy-qcom-move-additional-functions-to-shared-lib.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/713-v6.9-05-net-phy-qcom-detach-qca808x-PHY-driver-from-at803x.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/713-v6.9-05-net-phy-qcom-detach-qca808x-PHY-driver-from-at803x.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/716-v6.9-04-net-phy-qcom-move-more-function-to-shared-library.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/716-v6.9-04-net-phy-qcom-move-more-function-to-shared-library.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/716-v6.9-06-net-phy-provide-whether-link-has-changed-in-c37_read.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/716-v6.9-06-net-phy-provide-whether-link-has-changed-in-c37_read.patch"
+          curl -fsSL -o "target/linux/generic/backport-6.6/718-v6.9-net-phy-qcom-at803x-fix-kernel-panic-with-at8031_pro.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/backport-6.6/718-v6.9-net-phy-qcom-at8031_pro.patch"
+
+          echo "===== REPLACE hack/pending/qualcommax patches ====="
+          curl -fsSL -o "target/linux/generic/hack-6.6/200-tools_portability.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/hack-6.6/200-tools_portability.patch"
+          curl -fsSL -o "target/linux/generic/hack-6.6/645-netfilter-connmark-introduce-set-dscpmark.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/hack-6.6/645-netfilter-connmark-introduce-set-dscpmark.patch"
+          curl -fsSL -o "target/linux/generic/hack-6.6/780-usb-net-MeigLink_modem_support.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/hack-6.6/780-usb-net-MeigLink_modem_support.patch"
+          curl -fsSL -o "target/linux/generic/hack-6.6/790-SFP-GE-T-ignore-TX_FAULT.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/hack-6.6/790-SFP-GE-T-ignore-TX_FAULT.patch"
+          curl -fsSL -o "target/linux/generic/hack-6.6/902-debloat_proc.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/hack-6.6/902-debloat_proc.patch"
+          curl -fsSL -o "target/linux/generic/pending-6.6/151-net-bridge-do-not-send-arp-replies-if-src-and-target.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/pending-6.6/151-net-bridge-do-not-send-arp-replies-if-src-and-target.patch"
+          curl -fsSL -o "target/linux/generic/pending-6.6/610-netfilter_match_bypass_default_checks.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/pending-6.6/610-netfilter_match_bypass_default_checks.patch"
+          curl -fsSL -o "target/linux/generic/pending-6.6/680-net-add-TCP-fraglist-GRO-support.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/pending-6.6/680-net-add-TCP-fraglist-GRO-support.patch"
+          curl -fsSL -o "target/linux/generic/pending-6.6/700-netfilter-nft_flow_offload-handle-netdevice-events-f.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/pending-6.6/700-netfilter-nft_flow_offload-handle-netdevice-events-f.patch"
+          curl -fsSL -o "target/linux/generic/pending-6.6/702-net-ethernet-mtk_eth_soc-enable-threaded-NAPI.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/pending-6.6/702-net-ethernet-mtk_eth_soc-enable-threaded-NAPI.patch"
+          curl -fsSL -o "target/linux/generic/pending-6.6/834-ledtrig-libata.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/generic/pending-6.6/834-ledtrig-libata.patch"
+          curl -fsSL -o "target/linux/qualcommax/patches-6.6/0113-remoteproc-qcom-Add-secure-PIL-support.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/qualcommax/patches-6.6/0113-remoteproc-qcom-Add-secure-PIL-support.patch"
+          curl -fsSL -o "target/linux/qualcommax/patches-6.6/0116-remoteproc-qcom-Update-regmap-offsets-for-halt-regis.patch" "https://raw.githubusercontent.com/openwrt/openwrt/openwrt-24.10/target/linux/qualcommax/patches-6.6/0116-remoteproc-qcom-Update-regmap-offsets-for-halt-regis.patch"
+
+          echo "===== SEED DSCPREMARK Kconfig symbol ====="
+          for cfg in target/linux/qualcommax/config-6.6 target/linux/qualcommax/ipq60xx/config-default target/linux/generic/config-6.6; do
+            [ -f "$cfg" ] || continue
+            grep -q '^CONFIG_NF_CONNTRACK_DSCPREMARK_EXT=' "$cfg" || echo 'CONFIG_NF_CONNTRACK_DSCPREMARK_EXT=y' >> "$cfg"
+          done
+
+      - name: Commit converged stack
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "kernel: converge patch stack for 6.6.163 [kernel-6.6.163-converged]"
+          git push origin HEAD:kernel-6.6.163-upgrade
