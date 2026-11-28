@@ -1,0 +1,34 @@
+name: Add minimal priv_flags_ext patch
+
+on:
+  push:
+    branches:
+      - kernel-6.6.163-upgrade
+
+permissions:
+  contents: write
+
+jobs:
+  add:
+    if: "!contains(github.event.head_commit.message, '[privflags-patch-added]')"
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: kernel-6.6.163-upgrade
+
+      - name: Write minimal priv_flags_ext patch
+        run: |
+          set -e
+          echo 'LS0tIGEvaW5jbHVkZS9saW51eC9uZXRkZXZpY2UuaAorKysgYi9pbmNsdWRlL2xpbnV4L25ldGRldmljZS5oCkBAIC0xNzg0LDUgKzE3ODQsMzUgQEAgZW51bSBuZXRkZXZfcHJpdl9mbGFncyB7CiAjZGVmaW5lIElGRl9UWF9TS0JfTk9fTElORUFSCQlJRkZfVFhfU0tCX05PX0xJTkVBUgogCisvKioKKyAqIGVudW0gbmV0ZGV2X3ByaXZfZmxhZ3NfZXh0IC0gJnN0cnVjdCBuZXRfZGV2aWNlIHByaXZfZmxhZ3NfZXh0CisgKgorICogVGhlc2UgZmxhZ3MgYXJlIHVzZWQgdG8gY2hlY2sgZm9yIGRldmljZSB0eXBlIGFuZCBjYW4gYmUKKyAqIHNldCBhbmQgdXNlZCBieSB0aGUgZHJpdmVycworICoKKyAqIEBJRkZfRVhUX1RVTl9UQVA6IGRldmljZSBpcyBhIFRVTi9UQVAgZGV2aWNlCisgKiBASUZGX0VYVF9QUFBfTDJUUFYyOiBkZXZpY2UgaXMgYSBMMlRQVjIgZGV2aWNlCisgKiBASUZGX0VYVF9QUFBfTDJUUFYzOiBkZXZpY2UgaXMgYSBMMlRQVjMgZGV2aWNlCisgKiBASUZGX0VYVF9QUFBfUFBUUDogZGV2aWNlIGlzIGEgUFBUUCBkZXZpY2UKKyAqIEBJRkZfRVhUX0dSRV9WNF9UQVA6IGRldmljZSBpcyBhIEdSRSBJUHY0IFRBUCBkZXZpY2UKKyAqIEBJRkZfRVhUX0dSRV9WNl9UQVA6IGRldmljZSBpcyBhIEdSRSBJUHY2IFRBUCBkZXZpY2UKKyAqIEBJRkZfRVhUX0lGQjogZGV2aWNlIGlzIGFuIElGQiBkZXZpY2UKKyAqIEBJRkZfRVhUX01BUFQ6IGRldmljZSBpcyBhbiBNQVBUIGRldmljZQorICogQElGRl9FWFRfSFdfTk9fT0ZGTE9BRDogZGV2aWNlIGlzIGFuIE5PTiBPZmZsb2FkIGRldmljZQorICogQElGRl9FWFRfTDJUUFYzOiBkZXZpY2UgaXMgYSBMMlRQVjMgRXRoZXJuZXQgZGV2aWNlCisgKi8KK2VudW0gbmV0ZGV2X3ByaXZfZmxhZ3NfZXh0IHsKKwlJRkZfRVhUX1RVTl9UQVAJCQk9IDE8PDAsCisJSUZGX0VYVF9QUFBfTDJUUFYyCQk9IDE8PDEsCisJSUZGX0VYVF9QUFBfTDJUUFYzCQk9IDE8PDIsCisJSUZGX0VYVF9QUFBfUFBUUAkJPSAxPDwzLAorCUlGRl9FWFRfR1JFX1Y0X1RBUAkJPSAxPDw0LAorCUlGRl9FWFRfR1JFX1Y2X1RBUAkJPSAxPDw1LAorCUlGRl9FWFRfSUZCCQkJPSAxPDw2LAorCUlGRl9FWFRfTUFQVAkJCT0gMTw8NywKKwlJRkZfRVhUX0hXX05PX09GRkxPQUQJCT0gMTw8OCwKKwlJRkZfRVhUX0VUSF9MMlRQVjMJCT0gMTw8OSwKK307CisKIC8qIFNwZWNpZmllcyB0aGUgdHlwZSBvZiB0aGUgc3RydWN0IG5ldF9kZXZpY2U6Om1sX3ByaXYgcG9pbnRlciAqLwogZW51bSBuZXRkZXZfbWxfcHJpdl90eXBlIHsKIAlNTF9QUklWX05PTkUsCkBAIC0yMTI0LDYgKzIxMjQsNyBAQCBzdHJ1Y3QgbmV0X2RldmljZSB7CiAJdW5zaWduZWQgaW50CQlmbGFnczsKIAl4ZHBfZmVhdHVyZXNfdAkJeGRwX2ZlYXR1cmVzOwogCXVuc2lnbmVkIGxvbmcgbG9uZwlwcml2X2ZsYWdzOworCXVuc2lnbmVkIGludAkJcHJpdl9mbGFnc19leHQ7CiAJY29uc3Qgc3RydWN0IG5ldF9kZXZpY2Vfb3BzICpuZXRkZXZfb3BzOwogCWNvbnN0IHN0cnVjdCB4ZHBfbWV0YWRhdGFfb3BzICp4ZHBfbWV0YWRhdGFfb3BzOwogCWludAkJCWlmaW5kZXg7Cg==' | base64 -d > target/linux/qualcommax/patches-6.6/0600-2-priv-flags-ext.patch
+          head -5 target/linux/qualcommax/patches-6.6/0600-2-priv-flags-ext.patch
+          wc -l target/linux/qualcommax/patches-6.6/0600-2-priv-flags-ext.patch
+
+      - name: Commit patch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "kernel: add minimal priv_flags_ext definition for NSS qdisc [privflags-patch-added]"
+          git push origin HEAD:kernel-6.6.163-upgrade
