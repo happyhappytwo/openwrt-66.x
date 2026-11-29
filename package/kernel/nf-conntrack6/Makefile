@@ -1,0 +1,37 @@
+#
+# Compatibility stub for the legacy kmod-nf-conntrack6 dependency.
+#
+# Since Linux 5.0 the IPv6 connection tracking code is built into
+# nf_conntrack itself, so the separate kmod-nf-conntrack6 package was
+# dropped from OpenWrt. A few out-of-tree packages (jool, openvswitch)
+# still declare a dependency on it.
+#
+
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=kmod-nf-conntrack6
+PKG_RELEASE:=1
+
+include $(INCLUDE_DIR)/package.mk
+
+define Package/kmod-nf-conntrack6
+  SECTION:=kernel
+  CATEGORY:=Kernel modules
+  SUBMENU:=Netfilter Extensions
+  TITLE:=IPv6 connection tracking (compatibility stub)
+  DEPENDS:=+kmod-nf-conntrack
+  PKGARCH:=all
+endef
+
+define Package/kmod-nf-conntrack6/description
+  Compatibility package kept so that legacy dependencies keep resolving.
+  IPv6 connection tracking is provided by kmod-nf-conntrack on Linux 5.0+.
+endef
+
+define Build/Compile
+endef
+
+define Package/kmod-nf-conntrack6/install
+endef
+
+$(eval $(call BuildPackage,kmod-nf-conntrack6))
