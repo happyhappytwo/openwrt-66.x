@@ -1,0 +1,266 @@
+--- a/include/linux/ppp_channel.h
++++ b/include/linux/ppp_channel.h
+@@ -30,6 +30,16 @@
+ 	int	(*start_xmit)(struct ppp_channel *, struct sk_buff *);
+ 	/* Handle an ioctl call that has come in via /dev/ppp. */
+ 	int	(*ioctl)(struct ppp_channel *, unsigned int, unsigned long);
++	/* Get channel protocol type, one of PX_PROTO_XYZ or specific to
++	 * the channel subtype
++	 */
++	int	(*get_channel_protocol)(struct ppp_channel *);
++	/* Get channel protocol version */
++	int	(*get_channel_protocol_ver)(struct ppp_channel *);
++	/* Hold the channel from being destroyed */
++	void	(*hold)(struct ppp_channel *);
++	/* Release hold on the channel */
++	void	(*release)(struct ppp_channel *);
+ 	int	(*fill_forward_path)(struct net_device_path_ctx *,
+ 				     struct net_device_path *,
+ 				     const struct ppp_channel *);
+@@ -46,6 +56,16 @@
+ };
+ 
+ #ifdef __KERNEL__
++/* QCA NSS clients support: helpers exported by ppp_generic. */
++extern int ppp_is_multilink(struct net_device *dev);
++extern int ppp_channel_get_protocol(struct ppp_channel *chan);
++extern int ppp_channel_get_proto_version(struct ppp_channel *chan);
++extern int ppp_hold_channels(struct net_device *dev,
++			     struct ppp_channel *channels[],
++			     unsigned int chan_sz);
++extern void ppp_release_channels(struct ppp_channel *channels[],
++				 unsigned int chan_sz);
++
+ /* Called by the channel when it can send some more data. */
+ extern void ppp_output_wakeup(struct ppp_channel *);
+ 
+--- a/drivers/net/ppp/ppp_generic.c
++++ b/drivers/net/ppp/ppp_generic.c
+@@ -3650,6 +3650,85 @@
+ 	return idr_find(p, n);
+ }
+ 
++
++/* QCA NSS clients support: PPP helpers exported to loadable modules. */
++int ppp_is_multilink(struct net_device *dev)
++{
++	struct ppp *ppp;
++	unsigned int flags;
++
++	if (!dev || dev->type != ARPHRD_PPP)
++		return -1;
++
++	ppp = netdev_priv(dev);
++	ppp_lock(ppp);
++	flags = ppp->flags;
++	ppp_unlock(ppp);
++
++	return (flags & SC_MULTILINK) ? 1 : 0;
++}
++EXPORT_SYMBOL(ppp_is_multilink);
++
++int ppp_channel_get_protocol(struct ppp_channel *chan)
++{
++	if (!chan || !chan->ops || !chan->ops->get_channel_protocol)
++		return -1;
++
++	return chan->ops->get_channel_protocol(chan);
++}
++EXPORT_SYMBOL(ppp_channel_get_protocol);
++
++int ppp_channel_get_proto_version(struct ppp_channel *chan)
++{
++	if (!chan || !chan->ops || !chan->ops->get_channel_protocol_ver)
++		return -1;
++
++	return chan->ops->get_channel_protocol_ver(chan);
++}
++EXPORT_SYMBOL(ppp_channel_get_proto_version);
++
++int ppp_hold_channels(struct net_device *dev, struct ppp_channel *channels[],
++		      unsigned int chan_sz)
++{
++	struct ppp *ppp;
++	struct channel *pch;
++	int c = 0;
++
++	if (!dev || dev->type != ARPHRD_PPP)
++		return -1;
++
++	ppp = netdev_priv(dev);
++	ppp_lock(ppp);
++	list_for_each_entry(pch, &ppp->channels, clist) {
++		struct ppp_channel *chan = pch->chan;
++
++		if (!chan || !chan->ops || !chan->ops->hold)
++			continue;
++
++		if (c == chan_sz)
++			break;
++
++		chan->ops->hold(chan);
++		channels[c++] = chan;
++	}
++	ppp_unlock(ppp);
++	return c;
++}
++EXPORT_SYMBOL(ppp_hold_channels);
++
++void ppp_release_channels(struct ppp_channel *channels[], unsigned int chan_sz)
++{
++	unsigned int c;
++
++	for (c = 0; c < chan_sz; ++c) {
++		struct ppp_channel *chan = channels[c];
++
++		if (chan && chan->ops && chan->ops->release)
++			chan->ops->release(chan);
++	}
++}
++EXPORT_SYMBOL(ppp_release_channels);
++
+ /* Module/initialization stuff */
+ 
+ module_init(ppp_init);
+--- a/drivers/net/ppp/pppoe.c
++++ b/drivers/net/ppp/pppoe.c
+@@ -1000,8 +1000,32 @@
+ 	return 0;
+ }
+ 
++static void pppoe_hold_chan(struct ppp_channel *chan)
++{
++	struct sock *sk = (struct sock *)chan->private;
++
++	if (sk)
++		sock_hold(sk);
++}
++
++static void pppoe_release_chan(struct ppp_channel *chan)
++{
++	struct sock *sk = (struct sock *)chan->private;
++
++	if (sk)
++		sock_put(sk);
++}
++
++static int pppoe_get_channel_protocol(struct ppp_channel *chan)
++{
++	return PX_PROTO_OE;
++}
++
+ static const struct ppp_channel_ops pppoe_chan_ops = {
+ 	.start_xmit = pppoe_xmit,
++	.get_channel_protocol = pppoe_get_channel_protocol,
++	.hold = pppoe_hold_chan,
++	.release = pppoe_release_chan,
+ 	.fill_forward_path = pppoe_fill_forward_path,
+ };
+ 
+--- a/drivers/net/ppp/pptp.c
++++ b/drivers/net/ppp/pptp.c
+@@ -608,9 +608,33 @@
+ 	return err;
+ }
+ 
++static void pptp_hold_chan(struct ppp_channel *chan)
++{
++	struct sock *sk = (struct sock *)chan->private;
++
++	if (sk)
++		sock_hold(sk);
++}
++
++static void pptp_release_chan(struct ppp_channel *chan)
++{
++	struct sock *sk = (struct sock *)chan->private;
++
++	if (sk)
++		sock_put(sk);
++}
++
++static int pptp_get_channel_protocol(struct ppp_channel *chan)
++{
++	return PX_PROTO_PPTP;
++}
++
+ static const struct ppp_channel_ops pptp_chan_ops = {
+ 	.start_xmit = pptp_xmit,
+ 	.ioctl      = pptp_ppp_ioctl,
++	.get_channel_protocol = pptp_get_channel_protocol,
++	.hold = pptp_hold_chan,
++	.release = pptp_release_chan,
+ };
+ 
+ static struct proto pptp_sk_proto __read_mostly = {
+--- a/net/l2tp/l2tp_ppp.c
++++ b/net/l2tp/l2tp_ppp.c
+@@ -124,8 +124,17 @@
+ 
+ static int pppol2tp_xmit(struct ppp_channel *chan, struct sk_buff *skb);
+ 
++static void pppol2tp_hold_chan(struct ppp_channel *chan);
++static void pppol2tp_release_chan(struct ppp_channel *chan);
++static int pppol2tp_get_channel_protocol(struct ppp_channel *chan);
++static int pppol2tp_get_channel_protocol_ver(struct ppp_channel *chan);
++
+ static const struct ppp_channel_ops pppol2tp_chan_ops = {
+ 	.start_xmit =  pppol2tp_xmit,
++	.get_channel_protocol = pppol2tp_get_channel_protocol,
++	.get_channel_protocol_ver = pppol2tp_get_channel_protocol_ver,
++	.hold = pppol2tp_hold_chan,
++	.release = pppol2tp_release_chan,
+ };
+ 
+ static const struct proto_ops pppol2tp_ops;
+@@ -163,6 +172,50 @@
+ 	return session;
+ }
+ 
++static void pppol2tp_hold_chan(struct ppp_channel *chan)
++{
++	struct sock *sk = (struct sock *)chan->private;
++
++	if (sk)
++		sock_hold(sk);
++}
++
++static void pppol2tp_release_chan(struct ppp_channel *chan)
++{
++	struct sock *sk = (struct sock *)chan->private;
++
++	if (sk)
++		sock_put(sk);
++}
++
++static int pppol2tp_get_channel_protocol(struct ppp_channel *chan)
++{
++	return PX_PROTO_OL2TP;
++}
++
++static int pppol2tp_get_channel_protocol_ver(struct ppp_channel *chan)
++{
++	struct sock *sk;
++	struct l2tp_session *session;
++	struct l2tp_tunnel *tunnel;
++	int version = -1;
++
++	if (!chan || !chan->private)
++		return -1;
++
++	sk = (struct sock *)chan->private;
++	session = pppol2tp_sock_to_session(sk);
++	if (!session)
++		return -1;
++
++	tunnel = session->tunnel;
++	if (tunnel)
++		version = tunnel->version;
++
++	sock_put(sk);
++	return version;
++}
++
+ /*****************************************************************************
+  * Receive data handling
+  *****************************************************************************/
