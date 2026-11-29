@@ -1,6 +1,17 @@
 --- a/include/linux/ppp_channel.h
 +++ b/include/linux/ppp_channel.h
-@@ -30,6 +30,16 @@
+@@ -19,6 +19,10 @@
+ #include <linux/skbuff.h>
+ #include <linux/poll.h>
+ #include <net/net_namespace.h>
++#include <linux/notifier.h>
++
++#define PPP_CHANNEL_DISCONNECT	0
++#define PPP_CHANNEL_CONNECT	1
+ 
+ struct net_device_path;
+ struct net_device_path_ctx;
+@@ -30,6 +34,16 @@
  	int	(*start_xmit)(struct ppp_channel *, struct sk_buff *);
  	/* Handle an ioctl call that has come in via /dev/ppp. */
  	int	(*ioctl)(struct ppp_channel *, unsigned int, unsigned long);
@@ -17,12 +28,13 @@
  	int	(*fill_forward_path)(struct net_device_path_ctx *,
  				     struct net_device_path *,
  				     const struct ppp_channel *);
-@@ -46,6 +56,16 @@
+@@ -46,6 +60,24 @@
  };
  
  #ifdef __KERNEL__
 +/* QCA NSS clients support: helpers exported by ppp_generic. */
 +extern int ppp_is_multilink(struct net_device *dev);
++extern bool ppp_is_cp_enabled(struct net_device *dev);
 +extern int ppp_channel_get_protocol(struct ppp_channel *chan);
 +extern int ppp_channel_get_proto_version(struct ppp_channel *chan);
 +extern int ppp_hold_channels(struct net_device *dev,
@@ -30,18 +42,136 @@
 +			     unsigned int chan_sz);
 +extern void ppp_release_channels(struct ppp_channel *channels[],
 +				 unsigned int chan_sz);
++extern void ppp_update_stats(struct net_device *dev, unsigned long rx_packets,
++			     unsigned long rx_bytes, unsigned long tx_packets,
++			     unsigned long tx_bytes, unsigned long rx_errors,
++			     unsigned long tx_errors, unsigned long rx_dropped,
++			     unsigned long tx_dropped);
++extern void ppp_channel_connection_register_notify(struct notifier_block *nb);
++extern void ppp_channel_connection_unregister_notify(struct notifier_block *nb);
 +
  /* Called by the channel when it can send some more data. */
  extern void ppp_output_wakeup(struct ppp_channel *);
  
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
-@@ -3650,6 +3650,85 @@
+@@ -255,6 +255,21 @@
+ #define seq_before(a, b)	((s32)((a) - (b)) < 0)
+ #define seq_after(a, b)		((s32)((a) - (b)) > 0)
+ 
++/* QCA NSS clients support: PPP channel connect/disconnect notifier. */
++RAW_NOTIFIER_HEAD(ppp_channel_connection_notifier_list);
++
++void ppp_channel_connection_register_notify(struct notifier_block *nb)
++{
++	raw_notifier_chain_register(&ppp_channel_connection_notifier_list, nb);
++}
++EXPORT_SYMBOL_GPL(ppp_channel_connection_register_notify);
++
++void ppp_channel_connection_unregister_notify(struct notifier_block *nb)
++{
++	raw_notifier_chain_unregister(&ppp_channel_connection_notifier_list, nb);
++}
++EXPORT_SYMBOL_GPL(ppp_channel_connection_unregister_notify);
++
+ /* Prototypes. */
+ static int ppp_unattached_ioctl(struct net *net, struct ppp_file *pf,
+ 			struct file *file, unsigned int cmd, unsigned long arg);
+@@ -3499,6 +3514,7 @@
+ 	struct ppp_net *pn;
+ 	int ret = -ENXIO;
+ 	int hdrlen;
++	int notify = 0;
+ 
+ 	pn = ppp_pernet(pch->chan_net);
+ 
+@@ -3536,12 +3552,19 @@
+ 	pch->ppp = ppp;
+ 	refcount_inc(&ppp->file.refcnt);
+ 	ppp_unlock(ppp);
++	notify = 1;
+ 	ret = 0;
+ 
+  outl:
+ 	write_unlock_bh(&pch->upl);
+  out:
+ 	mutex_unlock(&pn->all_ppp_mutex);
++	if (notify && ppp && ppp->dev) {
++		dev_hold(ppp->dev);
++		raw_notifier_call_chain(&ppp_channel_connection_notifier_list,
++					PPP_CHANNEL_CONNECT, ppp->dev);
++		dev_put(ppp->dev);
++	}
+ 	return ret;
+ }
+ 
+@@ -3559,6 +3582,13 @@
+ 	pch->ppp = NULL;
+ 	write_unlock_bh(&pch->upl);
+ 	if (ppp) {
++		if (ppp->dev) {
++			dev_hold(ppp->dev);
++			raw_notifier_call_chain(&ppp_channel_connection_notifier_list,
++						PPP_CHANNEL_DISCONNECT, ppp->dev);
++			dev_put(ppp->dev);
++		}
++
+ 		/* remove it from the ppp unit's list */
+ 		ppp_lock(ppp);
+ 		list_del_rcu(&pch->clist);
+@@ -3650,6 +3680,132 @@
  	return idr_find(p, n);
  }
  
 +
 +/* QCA NSS clients support: PPP helpers exported to loadable modules. */
++bool ppp_is_cp_enabled(struct net_device *dev)
++{
++	struct ppp *ppp;
++	bool flag;
++
++	if (!dev || dev->type != ARPHRD_PPP)
++		return false;
++
++	ppp = netdev_priv(dev);
++	ppp_lock(ppp);
++	flag = !!(ppp->xstate & SC_COMP_RUN) || !!(ppp->rstate & SC_DECOMP_RUN);
++	ppp_unlock(ppp);
++	return flag;
++}
++EXPORT_SYMBOL(ppp_is_cp_enabled);
++
++void ppp_update_stats(struct net_device *dev, unsigned long rx_packets,
++		      unsigned long rx_bytes, unsigned long tx_packets,
++		      unsigned long tx_bytes, unsigned long rx_errors,
++		      unsigned long tx_errors, unsigned long rx_dropped,
++		      unsigned long tx_dropped)
++{
++	struct ppp *ppp;
++
++	if (!dev || dev->type != ARPHRD_PPP)
++		return;
++
++	ppp = netdev_priv(dev);
++
++	ppp_xmit_lock(ppp);
++	dev_sw_netstats_tx_add(ppp->dev, tx_packets, tx_bytes);
++	ppp->dev->stats.tx_errors += tx_errors;
++	ppp->dev->stats.tx_dropped += tx_dropped;
++	if (tx_packets)
++		ppp->last_xmit = jiffies;
++	ppp_xmit_unlock(ppp);
++
++	ppp_recv_lock(ppp);
++	dev_sw_netstats_rx_add(ppp->dev, rx_packets, rx_bytes);
++	ppp->dev->stats.rx_errors += rx_errors;
++	ppp->dev->stats.rx_dropped += rx_dropped;
++	if (rx_packets)
++		ppp->last_recv = jiffies;
++	ppp_recv_unlock(ppp);
++}
++EXPORT_SYMBOL(ppp_update_stats);
++
 +int ppp_is_multilink(struct net_device *dev)
 +{
 +	struct ppp *ppp;
