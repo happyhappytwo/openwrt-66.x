@@ -58,7 +58,7 @@ Signed-off-by: Richard Weinberger <richard@nod.at>
 -	err = class_register(&ubi_class);
 +	/* called while holding mtd_table_mutex */
 +	mutex_lock_nested(&ubi_devices_mutex, SINGLE_DEPTH_NESTING);
-+	err = ubi_attach_mtd_dev(mtd, UBI_DEV_NUM_AUTO, 0, 0, false);
++	err = ubi_attach_mtd_dev(mtd, UBI_DEV_NUM_AUTO, 0, 0, false, false);
 +	mutex_unlock(&ubi_devices_mutex);
  	if (err < 0)
 -		return err;
@@ -72,8 +72,8 @@ Signed-off-by: Richard Weinberger <richard@nod.at>
 +}
  
 -	ubi_wl_entry_slab = kmem_cache_create("ubi_wl_entry_slab",
--					      sizeof(struct ubi_wl_entry),
--					      0, 0, NULL);
+-						      sizeof(struct ubi_wl_entry),
+-						      0, 0, NULL);
 -	if (!ubi_wl_entry_slab) {
 -		err = -ENOMEM;
 -		goto out_dev_unreg;
@@ -142,8 +142,8 @@ Signed-off-by: Richard Weinberger <richard@nod.at>
 +	}
 +
 +	ubi_wl_entry_slab = kmem_cache_create("ubi_wl_entry_slab",
-+					      sizeof(struct ubi_wl_entry),
-+					      0, 0, NULL);
++						      sizeof(struct ubi_wl_entry),
++						      0, 0, NULL);
 +	if (!ubi_wl_entry_slab) {
 +		err = -ENOMEM;
 +		goto out_dev_unreg;
