@@ -1,0 +1,43 @@
+name: Fix pinctrl remove callback
+
+on:
+  push:
+    branches:
+      - kernel-6.6.163-upgrade
+    paths:
+      - .github/workflows/fix-pinctrl-remove.yml
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout upgrade branch
+        uses: actions/checkout@v4
+        with:
+          ref: kernel-6.6.163-upgrade
+
+      - name: Replace remove with remove_new
+        run: |
+          set -euo pipefail
+          f=target/linux/qualcommax/patches-6.6/2000-drivers-pinctrl-qcom-add-ipq6000-support.patch
+          python3 - <<'PY'
+          p = 'target/linux/qualcommax/patches-6.6/2000-drivers-pinctrl-qcom-add-ipq6000-support.patch'
+          s = open(p, encoding='utf-8').read()
+          old = '+\t.remove = msm_pinctrl_remove,'
+          new = '+\t.remove_new = msm_pinctrl_remove,'
+          if old not in s and new not in s:
+              raise SystemExit('ERROR: expected remove line not found')
+          if old in s:
+              s = s.replace(old, new, 1)
+          open(p, 'w', encoding='utf-8', newline='').write(s)
+          PY
+          grep -n 'msm_pinctrl_remove' "$f"
+          git diff -- "$f"
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add "$f"
+          git commit -m 'kernel: use remove_new for ipq6000 pinctrl [pinctrl-remove-fix]' || echo 'no changes'
+          git push origin HEAD:kernel-6.6.163-upgrade
