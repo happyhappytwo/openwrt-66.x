@@ -119,7 +119,7 @@
  		/* remove it from the ppp unit's list */
  		ppp_lock(ppp);
  		list_del_rcu(&pch->clist);
-@@ -3650,6 +3680,132 @@
+@@ -3650,6 +3680,137 @@
  	return idr_find(p, n);
  }
  
@@ -148,6 +148,7 @@
 +		      unsigned long tx_dropped)
 +{
 +	struct ppp *ppp;
++	struct pcpu_sw_netstats *tstats;
 +
 +	if (!dev || dev->type != ARPHRD_PPP)
 +		return;
@@ -163,7 +164,11 @@
 +	ppp_xmit_unlock(ppp);
 +
 +	ppp_recv_lock(ppp);
-+	dev_sw_netstats_rx_add(ppp->dev, rx_packets, rx_bytes);
++	tstats = this_cpu_ptr(ppp->dev->tstats);
++	u64_stats_update_begin(&tstats->syncp);
++	u64_stats_add(&tstats->rx_packets, rx_packets);
++	u64_stats_add(&tstats->rx_bytes, rx_bytes);
++	u64_stats_update_end(&tstats->syncp);
 +	ppp->dev->stats.rx_errors += rx_errors;
 +	ppp->dev->stats.rx_dropped += rx_dropped;
 +	if (rx_packets)
