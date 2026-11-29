@@ -27,9 +27,9 @@ define Package/UnblockNeteaseMusic/description
 endef
 
 define Build/Prepare
-	mkdir -p $(PKG_BUILD_DIR)
-	$(TAR) -xzf $(DL_DIR)/$(PKG_SOURCE) -C $(PKG_BUILD_DIR) --strip-components=1
-	echo "$(PKG_VERSION)" > $(PKG_BUILD_DIR)/core_ver
+	mkdir -p $(PKG_BUILD_DIR)/dist
+	$(TAR) -xzf $(DL_DIR)/$(PKG_SOURCE) -C $(PKG_BUILD_DIR)/dist --strip-components=1
+	echo "$(PKG_VERSION)" > $(PKG_BUILD_DIR)/dist/core_ver
 endef
 
 define Build/Configure
@@ -40,7 +40,7 @@ endef
 
 define Package/UnblockNeteaseMusic/install
 	$(INSTALL_DIR) $(1)/usr/share/$(PKG_NAME)
-	$(CP) $(PKG_BUILD_DIR)/* $(1)/usr/share/$(PKG_NAME)
+	$(CP) $(PKG_BUILD_DIR)/dist/* $(1)/usr/share/$(PKG_NAME)
 endef
 
 $(eval $(call BuildPackage,UnblockNeteaseMusic))
