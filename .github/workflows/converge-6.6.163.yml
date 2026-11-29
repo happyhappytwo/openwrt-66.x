@@ -1,9 +1,7 @@
 name: Converge patch stack for Linux 6.6.163
 
 on:
-  push:
-    branches:
-      - kernel-6.6.163-upgrade
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -49,15 +47,15 @@ jobs:
           rm -f "target/linux/generic/pending-6.6/710-bridge-add-knob-for-filtering-rx-tx-BPDU-pack.patch"
           rm -f "target/linux/generic/pending-6.6/734-net-ethernet-mediatek-Allow-gaps-in-MAC-allocation.patch"
           rm -f "target/linux/generic/pending-6.6/980-tools-thermal-tmon-Fix-compilation-warning-for-wrong.patch"
-          rm -f "target/linux/qualcommax/patches-6.6/0600-1-qca-nss-ecm-support-CORE.patch"
+          # rm -f "target/linux/qualcommax/patches-6.6/0600-1-qca-nss-ecm-support-CORE.patch"  # KEPT: required by qca-mcs/qca-nss-ecm
           rm -f "target/linux/qualcommax/patches-6.6/0600-2-qca-nss-ecm-support-PPPOE-offload.patch"
           rm -f "target/linux/qualcommax/patches-6.6/0600-4-qca-nss-ecm-support-net-bonding-over-LAG-interface.patch"
           rm -f "target/linux/qualcommax/patches-6.6/0600-7-qca-nss-ecm-fix-IPv6-user-route-change-event-calls.patch"
-          rm -f "target/linux/qualcommax/patches-6.6/0601-1-qca-add-nss-bridge-mgr-support.patch"
+          # rm -f "target/linux/qualcommax/patches-6.6/0601-1-qca-add-nss-bridge-mgr-support.patch"  # KEPT: required by qca-mcs/qca-nss-ecm
           rm -f "target/linux/qualcommax/patches-6.6/0603-3-qca-nss-clients-add-PPTP-support.patch"
           rm -f "target/linux/qualcommax/patches-6.6/0603-5-qca-nss-clients-add-vxlan-support.patch"
           rm -f "target/linux/qualcommax/patches-6.6/0603-6-qca-nss-clients-add-l2tp-offloading-support.patch"
-          rm -f "target/linux/qualcommax/patches-6.6/0604-1-qca-add-mcs-support.patch"
+          # rm -f "target/linux/qualcommax/patches-6.6/0604-1-qca-add-mcs-support.patch"  # KEPT: required by qca-mcs/qca-nss-ecm
           rm -f "target/linux/qualcommax/patches-6.6/0606-1-qca-nss-ecm-bridge-Fixes-for-Bridge-VLAN-Filtering.patch"
           rm -f "target/linux/qualcommax/patches-6.6/9990-1-qca-skb_recycler-support.patch"
           rm -f "target/linux/qualcommax/patches-6.6/9991-arm64-dts-qcom-disable-swiotlb-for-64mb-savings.patch"
