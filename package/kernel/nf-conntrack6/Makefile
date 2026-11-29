@@ -32,6 +32,8 @@ define Build/Compile
 endef
 
 define Package/kmod-nf-conntrack6/install
+	$(INSTALL_DIR) $(1)/usr/share/doc/kmod-nf-conntrack6
+	$(INSTALL_DATA) ./files/README $(1)/usr/share/doc/kmod-nf-conntrack6/README
 endef
 
 $(eval $(call BuildPackage,kmod-nf-conntrack6))
