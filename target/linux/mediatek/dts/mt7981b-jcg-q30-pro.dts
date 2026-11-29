@@ -4,8 +4,9 @@
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
+#include <dt-bindings/pinctrl/mt65xx.h>
 
-#include "mt7981.dtsi"
+#include "mt7981b.dtsi"
 
 / {
 	model = "JCG Q30 PRO";
@@ -21,24 +22,33 @@
 	};
 
 	chosen {
+		bootargs-append = " root=/dev/fit0 rootwait";
+		rootdisk = <&ubi_rootdisk>;
 		stdout-path = "serial0:115200n8";
 	};
 
-	memory {
+	memory@40000000 {
 		reg = <0 0x40000000 0 0x10000000>;
+		device_type = "memory";
 	};
 
 	gpio-keys {
 		compatible = "gpio-keys";
 
-		reset {
+		button-reset {
 			label = "reset";
 			linux,code = <KEY_RESTART>;
 			gpios = <&pio 1 GPIO_ACTIVE_LOW>;
 		};
+
+		button-wps {
+			label = "wps";
+			linux,code = <KEY_WPS_BUTTON>;
+			gpios = <&pio 0 GPIO_ACTIVE_HIGH>;
+		};
 	};
 
-	leds {
+	gpio-leds {
 		compatible = "gpio-leds";
 
 		led_status_red: red {
@@ -63,7 +73,7 @@
 		reg = <0>;
 		phy-mode = "2500base-x";
 
-		nvmem-cells = <&macaddr_lan>;
+		nvmem-cells = <&macaddr_factory_a002a 0>;
 		nvmem-cell-names = "mac-address";
 
 		fixed-link {
@@ -91,13 +101,11 @@
 	pinctrl-0 = <&spi0_flash_pins>;
 	status = "okay";
 
-	spi_nand@0 {
+	spi_nand: flash@0 {
 		compatible = "spi-nand";
-		#address-cells = <1>;
-		#size-cells = <1>;
 		reg = <0>;
-
 		spi-max-frequency = <52000000>;
+
 		spi-tx-bus-width = <4>;
 		spi-rx-bus-width = <4>;
 
@@ -108,18 +116,18 @@
 
 			partition@0 {
 				label = "bl2";
-				reg = <0x0000000 0x0100000>;
+				reg = <0x00000 0x100000>;
 				read-only;
 			};
 
 			partition@100000 {
 				label = "u-boot-env";
-				reg = <0x0100000 0x0080000>;
+				reg = <0x100000 0x80000>;
 			};
 
 			factory: partition@180000 {
 				label = "Factory";
-				reg = <0x0180000 0x0200000>;
+				reg = <0x180000 0x200000>;
 				read-only;
 
 				nvmem-layout {
@@ -127,25 +135,36 @@
 					#address-cells = <1>;
 					#size-cells = <1>;
 
-					macaddr_wan: macaddr@a0024 {
-						reg = <0xa0024 0x6>;
+					macaddr_factory_a002a: macaddr@a002a {
+						compatible = "mac-base";
+						reg = <0xa002a 0x6>;
+						#nvmem-cell-cells = <1>;
 					};
 
-					macaddr_lan: macaddr@a002a {
-						reg = <0xa002a 0x6>;
+					macaddr_factory_a0024: macaddr@a0024 {
+						compatible = "mac-base";
+						reg = <0xa0024 0x6>;
+						#nvmem-cell-cells = <1>;
 					};
 				};
 			};
 
 			partition@380000 {
 				label = "fip";
-				reg = <0x0380000 0x0200000>;
+				reg = <0x380000 0x200000>;
 				read-only;
 			};
 
-			partition@580000 {
+			ubi: partition@580000 {
 				label = "ubi";
 				reg = <0x0580000 0x7000000>;
+				compatible = "linux,ubi";
+
+				volumes {
+					ubi_rootdisk: ubi-volume-fit {
+						volname = "fit";
+					};
+				};
 			};
 		};
 	};
@@ -159,7 +178,8 @@
 		port@0 {
 			reg = <0>;
 			label = "wan";
-			nvmem-cells = <&macaddr_wan>;
+
+			nvmem-cells = <&macaddr_factory_a0024 0>;
 			nvmem-cell-names = "mac-address";
 		};
 
@@ -201,14 +221,14 @@
 
 		conf-pu {
 			pins = "SPI0_CS", "SPI0_HOLD", "SPI0_WP";
-			drive-strength = <8>;
-			mediatek,pull-up-adv = <0>; /* bias-disable */
+			drive-strength = <MTK_DRIVE_8mA>;
+			bias-disable; /* bias-disable */
 		};
 
 		conf-pd {
 			pins = "SPI0_CLK", "SPI0_MOSI", "SPI0_MISO";
-			drive-strength = <8>;
-			mediatek,pull-up-adv = <0>; /* bias-disable */
+			drive-strength = <MTK_DRIVE_8mA>;
+			bias-disable; /* bias-disable */
 		};
 	};
 };

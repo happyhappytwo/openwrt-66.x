@@ -11,33 +11,47 @@ ipq60xx_setup_interfaces()
 	local board="$1"
 
 	case "$board" in
-	8devices,mango-dvk)
+	8devices,mango-dvk|\
+	glinet,gl-axt1800|\
+	link,nn6000-v1|\
+	lg,gapd-7500)
 		ucidef_set_interfaces_lan_wan "lan1 lan2" "wan"
 		;;
-	glinet,gl-ax1800)
-		ucidef_set_interfaces_lan_wan "eth1 eth2 eth3 eth4" "eth0"
+	alfa-network,ap120c-ax)
+		ucidef_set_interfaces_lan_wan "lan" "wan"
 		;;
-	glinet,gl-axt1800)
-		ucidef_set_interfaces_lan_wan "eth1 eth2" "eth0"
+	cambiumnetworks,xe3-4)
+		ucidef_set_interface_lan "lan1 lan2" "dhcp"
 		;;
-	jdcloud,ax1800-pro)
-		ucidef_set_interfaces_lan_wan "eth0 eth1 eth2" "eth3"
-		;;
-	cmiot,ax18|\
-	zn,m2|\
-	qihoo,v6|\
-	redmi,ax5|\
-	redmi,ax5-jdcloud|\
-	xiaomi,ax1800)
-		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" "wan"
+	jdcloud,re-cs-02|\
+	glinet,gl-ax1800|\
+	linksys,mr7350|\
+	linksys,mr7500|\
+	link,nn6000-v2|\
+	kt,ar06-012h|\
+	yuncore,fap650)
+		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "wan"
 		;;
 	netgear,wax214)
 		ucidef_set_interfaces_lan_wan "lan"
 		;;
-    jdcloud,ax6600|\
-	linksys,mr7350|\
-	yuncore,fap650)
-		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "wan"
+	jdcloud,re-ss-01|\
+	jdcloud,re-cs-07|\
+	anysafe,e1|\
+	cmiot,ax18|\
+	redmi,ax5|\
+	redmi,ax5-jdcloud|\
+	xiaomi,ax1800|\
+	zn,m2|\
+	qihoo,360v6)
+		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" "wan"
+		;;
+	netgear,wax610|\
+	netgear,wax610y|\
+	tplink,eap610-outdoor|\
+	tplink,eap623od-hd-v1|\
+	tplink,eap625-outdoor-hd-v1)
+		ucidef_set_interface_lan "lan" "dhcp"
 		;;
 	*)
 		echo "Unsupported hardware. Network interfaces not initialized"
@@ -48,20 +62,30 @@ ipq60xx_setup_interfaces()
 ipq60xx_setup_macs()
 {
 	local board="$1"
+	local lan_mac=""
+	local wan_mac=""
+	local label_mac=""
 
-	case "$board" in
-	linksys,mr7350)
-		wan_mac=$(mtd_get_mac_ascii devinfo hw_mac_addr)
-		lan_mac=$(macaddr_add "$wan_mac" 1)
+	case $board in
+	alfa-network,ap120c-ax)
+		label_mac=$(mtd_get_mac_binary 0:ART 12)
 		;;
-	qihoo,v6)
+	qihoo,360v6)
 		lan_mac=$(mtd_get_mac_ascii factory lanMac)
 		wan_mac=$(macaddr_add "$lan_mac" 1)
+		label_mac=$lan_mac
+		;;
+	tplink,eap610-outdoor|\
+	tplink,eap623od-hd-v1|\
+	tplink,eap625-outdoor-hd-v1)
+		label_mac=$(get_mac_binary /tmp/factory_data/default-mac 0)
+		lan_mac=$label_mac
 		;;
 	esac
 
 	[ -n "$lan_mac" ] && ucidef_set_interface_macaddr "lan" $lan_mac
 	[ -n "$wan_mac" ] && ucidef_set_interface_macaddr "wan" $wan_mac
+	[ -n "$label_mac" ] && ucidef_set_label_macaddr $label_mac
 }
 
 board_config_update
