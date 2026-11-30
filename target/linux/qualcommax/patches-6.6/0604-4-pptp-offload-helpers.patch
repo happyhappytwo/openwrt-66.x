@@ -9,11 +9,11 @@
 +
 +/* PPTP client GRE sequence-number offload callback. */
 +typedef int (*pptp_gre_seq_offload_callback_t)(struct sk_buff *skb,
-+							    struct net_device *pptp_dev);
++						    struct net_device *pptp_dev);
  #include <net/sock.h>
  
  struct pppox_sock {
-@@ -76,6 +81,16 @@
+@@ -76,6 +81,18 @@
  
  extern int register_pppox_proto(int proto_num, const struct pppox_proto *pp);
  extern void unregister_pppox_proto(int proto_num);
@@ -22,9 +22,11 @@
 +extern void pptp_channel_addressing_get(struct pptp_opt *opt,
 +					struct ppp_channel *chan);
 +extern int pptp_session_enable_offload_mode(__be16 peer_call_id,
-+							    __be32 peer_ip_addr);
++						    __be32 peer_ip_addr);
 +extern int pptp_session_disable_offload_mode(__be16 peer_call_id,
-+							     __be32 peer_ip_addr);
++						     __be32 peer_ip_addr);
++extern int pptp_session_find(struct pptp_opt *opt, __be16 peer_call_id,
++			     __be32 peer_ip_addr);
 +extern int pptp_register_gre_seq_offload_callback(pptp_gre_seq_offload_callback_t cb);
 +extern void pptp_unregister_gre_seq_offload_callback(void);
  extern void pppox_unbind_sock(struct sock *sk);/* delete ppp-channel binding */
@@ -41,7 +43,7 @@
  static struct pppox_sock *lookup_chan(u16 call_id, __be32 s_addr)
  {
  	struct pppox_sock *sock;
-@@ -91,6 +93,116 @@
+@@ -91,6 +93,134 @@
  	return i < MAX_CALLID;
  }
  
@@ -68,6 +70,25 @@
 +	return NULL;
 +}
 +
++/* QCA NSS clients support: look up a PPTP session by peer call id + IP. */
++int pptp_session_find(struct pptp_opt *opt, __be16 peer_call_id,
++		      __be32 peer_ip_addr)
++{
++	struct pppox_sock *sock;
++
++	if (!opt)
++		return -EINVAL;
++
++	sock = lookup_session_dst_sock(ntohs(peer_call_id), peer_ip_addr);
++	if (!sock)
++		return -EINVAL;
++
++	memcpy(opt, &sock->proto.pptp, sizeof(*opt));
++	sock_put(sk_pppox(sock));
++	return 0;
++}
++EXPORT_SYMBOL_GPL(pptp_session_find);
++
 +void pptp_channel_addressing_get(struct pptp_opt *opt, struct ppp_channel *chan)
 +{
 +	struct sock *sk;
@@ -91,7 +112,7 @@
 +EXPORT_SYMBOL_GPL(pptp_channel_addressing_get);
 +
 +static int pptp_set_offload_mode(bool accel_mode, __be16 peer_call_id,
-+					 __be32 peer_ip_addr)
++				 __be32 peer_ip_addr)
 +{
 +	struct pppox_sock *sock;
 +
@@ -148,17 +169,16 @@
 +}
 +EXPORT_SYMBOL_GPL(pptp_register_gre_seq_offload_callback);
 +
-+int pptp_unregister_gre_seq_offload_callback(void)
++void pptp_unregister_gre_seq_offload_callback(void)
 +{
 +	rcu_assign_pointer(pptp_gre_offload_xmit_cb, NULL);
-+	return 0;
 +}
 +EXPORT_SYMBOL_GPL(pptp_unregister_gre_seq_offload_callback);
 +
  static int add_chan(struct pppox_sock *sock,
  		    struct pptp_addr *sa)
  {
-@@ -260,7 +371,24 @@
+@@ -260,7 +390,24 @@
  	ip_select_ident(net, skb, NULL);
  	ip_send_check(iph);
  
@@ -184,7 +204,7 @@
  	return 1;
  
  tx_error:
-@@ -318,6 +446,9 @@
+@@ -318,6 +465,9 @@
  		goto drop;
  
  	payload = skb->data + headersize;
