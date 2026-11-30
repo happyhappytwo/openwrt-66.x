@@ -486,42 +486,42 @@
 +
 +/* QCA NSS ECM support: fetch L2TP tunnel/session addressing info. */
 +static int pppol2tp_get_addressing(struct ppp_channel *chan,
-+\t\t\t\t   struct pppol2tp_common_addr *addr)
++				   struct pppol2tp_common_addr *addr)
 +{
-+\tstruct sock *sk = (struct sock *)chan->private;
-+\tstruct l2tp_session *session;
-+\tstruct l2tp_tunnel *tunnel;
-+\tstruct inet_sock *inet;
-+\tint err = -ENXIO;
++	struct sock *sk = (struct sock *)chan->private;
++	struct l2tp_session *session;
++	struct l2tp_tunnel *tunnel;
++	struct inet_sock *inet;
++	int err = -ENXIO;
 +
-+\tsession = pppol2tp_sock_to_session(sk);
-+\tif (!session)
-+\t\treturn err;
++	session = pppol2tp_sock_to_session(sk);
++	if (!session)
++		return err;
 +
-+\ttunnel = session->tunnel;
-+\tif (!tunnel) {
-+\t\tsock_put(sk);
-+\t\treturn err;
-+\t}
-+\tinet = inet_sk(tunnel->sock);
++	tunnel = session->tunnel;
++	if (!tunnel) {
++		sock_put(sk);
++		return err;
++	}
++	inet = inet_sk(tunnel->sock);
 +
-+\taddr->local_tunnel_id = tunnel->tunnel_id;
-+\taddr->remote_tunnel_id = tunnel->peer_tunnel_id;
-+\taddr->local_session_id = session->session_id;
-+\taddr->remote_session_id = session->peer_session_id;
-+\taddr->local_addr.sin_port = inet->inet_sport;
-+\taddr->remote_addr.sin_port = inet->inet_dport;
-+\taddr->local_addr.sin_addr.s_addr = inet->inet_saddr;
-+\taddr->remote_addr.sin_addr.s_addr = inet->inet_daddr;
++	addr->local_tunnel_id = tunnel->tunnel_id;
++	addr->remote_tunnel_id = tunnel->peer_tunnel_id;
++	addr->local_session_id = session->session_id;
++	addr->remote_session_id = session->peer_session_id;
++	addr->local_addr.sin_port = inet->inet_sport;
++	addr->remote_addr.sin_port = inet->inet_dport;
++	addr->local_addr.sin_addr.s_addr = inet->inet_saddr;
++	addr->remote_addr.sin_addr.s_addr = inet->inet_daddr;
 +
-+\tsock_put(sk);
-+\treturn 0;
++	sock_put(sk);
++	return 0;
 +}
 +
 +int pppol2tp_channel_addressing_get(struct ppp_channel *chan,
-+\t\t\t\t    struct pppol2tp_common_addr *addr)
++				    struct pppol2tp_common_addr *addr)
 +{
-+\treturn pppol2tp_get_addressing(chan, addr);
++	return pppol2tp_get_addressing(chan, addr);
 +}
 +EXPORT_SYMBOL(pppol2tp_channel_addressing_get);
 +
