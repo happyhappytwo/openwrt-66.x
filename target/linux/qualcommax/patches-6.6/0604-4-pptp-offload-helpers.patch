@@ -43,7 +43,7 @@
  static struct pppox_sock *lookup_chan(u16 call_id, __be32 s_addr)
  {
  	struct pppox_sock *sock;
-@@ -91,6 +93,134 @@
+@@ -91,6 +93,135 @@
  	return i < MAX_CALLID;
  }
  
@@ -169,16 +169,17 @@
 +}
 +EXPORT_SYMBOL_GPL(pptp_register_gre_seq_offload_callback);
 +
-+void pptp_unregister_gre_seq_offload_callback(void)
++int pptp_unregister_gre_seq_offload_callback(void)
 +{
 +	rcu_assign_pointer(pptp_gre_offload_xmit_cb, NULL);
++	return 0;
 +}
 +EXPORT_SYMBOL_GPL(pptp_unregister_gre_seq_offload_callback);
 +
  static int add_chan(struct pppox_sock *sock,
  		    struct pptp_addr *sa)
  {
-@@ -260,7 +390,24 @@
+@@ -260,7 +391,24 @@
  	ip_select_ident(net, skb, NULL);
  	ip_send_check(iph);
  
@@ -204,7 +205,7 @@
  	return 1;
  
  tx_error:
-@@ -318,6 +465,9 @@
+@@ -318,6 +466,9 @@
  		goto drop;
  
  	payload = skb->data + headersize;
