@@ -1,0 +1,64 @@
+--- a/include/net/bonding.h
++++ b/include/net/bonding.h
+@@ -789,4 +789,17 @@
+ 	return NET_XMIT_DROP;
+ }
+ 
++/* QCA NSS ECM bonding support: callback registration for LAG offload. */
++struct bond_cb {
++	void (*bond_cb_link_up)(struct net_device *slave);
++	void (*bond_cb_link_down)(struct net_device *slave);
++	void (*bond_cb_enslave)(struct net_device *slave);
++	void (*bond_cb_release)(struct net_device *slave);
++	void (*bond_cb_delete_by_slave)(struct net_device *slave);
++	void (*bond_cb_delete_by_mac)(uint8_t *mac_addr);
++};
++
++extern int bond_register_cb(struct bond_cb *cb);
++extern void bond_unregister_cb(void);
++
+ #endif /* _NET_BONDING_H */
+--- a/drivers/net/bonding/bond_3ad.c
++++ b/drivers/net/bonding/bond_3ad.c
+@@ -115,6 +115,41 @@
+ static void ad_marker_response_received(struct bond_marker *marker,
+ 					struct port *port);
+ static void ad_update_actor_keys(struct port *port, bool reset);
++
++/* QCA NSS ECM bonding support - Start */
++struct bond_cb __rcu *bond_cb;
++
++int bond_register_cb(struct bond_cb *cb)
++{
++	struct bond_cb *lag_cb;
++
++	lag_cb = kzalloc(sizeof(*lag_cb), GFP_ATOMIC | __GFP_NOWARN);
++	if (!lag_cb) {
++		return -1;
++	}
++
++	memcpy((void *)lag_cb, (void *)cb, sizeof(*cb));
++
++	rcu_read_lock();
++	rcu_assign_pointer(bond_cb, lag_cb);
++	rcu_read_unlock();
++	return 0;
++}
++EXPORT_SYMBOL(bond_register_cb);
++
++void bond_unregister_cb(void)
++{
++	struct bond_cb *lag_cb_main;
++
++	rcu_read_lock();
++	lag_cb_main = rcu_dereference(bond_cb);
++	rcu_assign_pointer(bond_cb, NULL);
++	rcu_read_unlock();
++
++	kfree(lag_cb_main);
++}
++EXPORT_SYMBOL(bond_unregister_cb);
++/* QCA NSS ECM bonding support - End */
+ 
+ 
+ /* ================= api to bonding and kernel code ================== */
