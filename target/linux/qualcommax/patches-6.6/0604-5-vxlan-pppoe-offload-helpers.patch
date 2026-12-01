@@ -1,0 +1,131 @@
+--- a/include/net/vxlan.h
++++ b/include/net/vxlan.h
+@@ -352,6 +352,17 @@
+ 					 VXLAN_F_VNIFILTER         |    \
+ 					 VXLAN_F_LOCALBYPASS)
+ 
++/* QCA NSS clients support: application data for FDB notifier events. */
++struct vxlan_fdb_event {
++	struct net_device *dev;
++	struct vxlan_rdst *rdst;
++	u8 eth_addr[ETH_ALEN];
++};
++
++extern void vxlan_fdb_register_notify(struct notifier_block *nb);
++extern void vxlan_fdb_unregister_notify(struct notifier_block *nb);
++extern void vxlan_fdb_update_mac(struct vxlan_dev *vxlan, const u8 *mac, __be32 vni);
++
+ struct net_device *vxlan_dev_create(struct net *net, const char *name,
+ 				    u8 name_assign_type, struct vxlan_config *conf);
+ 
+--- a/drivers/net/vxlan/vxlan_core.c
++++ b/drivers/net/vxlan/vxlan_core.c
+@@ -29,6 +29,21 @@
+ #include <net/vxlan.h>
+ #include <net/nexthop.h>
+ 
++/* QCA NSS clients support: FDB notifier chain. */
++ATOMIC_NOTIFIER_HEAD(vxlan_fdb_notifier_list);
++
++void vxlan_fdb_register_notify(struct notifier_block *nb)
++{
++	atomic_notifier_chain_register(&vxlan_fdb_notifier_list, nb);
++}
++EXPORT_SYMBOL(vxlan_fdb_register_notify);
++
++void vxlan_fdb_unregister_notify(struct notifier_block *nb)
++{
++	atomic_notifier_chain_unregister(&vxlan_fdb_notifier_list, nb);
++}
++EXPORT_SYMBOL(vxlan_fdb_unregister_notify);
++
+ #if IS_ENABLED(CONFIG_IPV6)
+ #include <net/ip6_tunnel.h>
+ #include <net/ip6_checksum.h>
+@@ -260,6 +275,7 @@
+ {
+ 	struct net *net = dev_net(vxlan->dev);
+ 	struct sk_buff *skb;
++	struct vxlan_fdb_event vfe;
+ 	int err = -ENOBUFS;
+ 
+ 	skb = nlmsg_new(vxlan_nlmsg_size(), GFP_ATOMIC);
+@@ -275,6 +291,10 @@
+ 	}
+ 
+ 	rtnl_notify(skb, net, 0, RTNLGRP_NEIGH, NULL, GFP_ATOMIC);
++	vfe.dev = vxlan->dev;
++	vfe.rdst = rd;
++	ether_addr_copy(vfe.eth_addr, fdb->eth_addr);
++	atomic_notifier_call_chain(&vxlan_fdb_notifier_list, type, (void *)&vfe);
+ 	return;
+ errout:
+ 	if (err < 0)
+@@ -441,6 +461,18 @@
+ 	return f;
+ }
+ 
++/* QCA NSS clients support: refresh the age of the FDB entry for MAC. */
++void vxlan_fdb_update_mac(struct vxlan_dev *vxlan, const u8 *mac, __be32 vni)
++{
++	u32 hash_index;
++
++	hash_index = fdb_head_index(vxlan, mac, vni);
++	spin_lock_bh(&vxlan->hash_lock[hash_index]);
++	vxlan_find_mac(vxlan, mac, vni);
++	spin_unlock_bh(&vxlan->hash_lock[hash_index]);
++}
++EXPORT_SYMBOL(vxlan_fdb_update_mac);
++
+ /* caller should hold vxlan->hash_lock */
+ static struct vxlan_rdst *vxlan_fdb_find_rdst(struct vxlan_fdb *f,
+ 					      union vxlan_addr *ip, __be16 port,
+--- a/drivers/net/ppp/pppoe.c
++++ b/drivers/net/ppp/pppoe.c
+@@ -977,6 +977,31 @@
+ 	return __pppoe_xmit(sk, skb);
+ }
+ 
++/* QCA NSS clients support: fetch PPPoE channel addressing info. */
++int pppoe_channel_addressing_get(struct ppp_channel *chan,
++				 struct pppoe_opt *addressing)
++{
++	struct sock *sk;
++	struct pppox_sock *po;
++
++	if (!chan || !addressing || !chan->private)
++		return -EINVAL;
++
++	sk = (struct sock *)chan->private;
++	sock_hold(sk);
++	if (unlikely(sock_flag(sk, SOCK_DEAD) ||
++		     !(sk->sk_state & PPPOX_CONNECTED))) {
++		sock_put(sk);
++		return -EINVAL;
++	}
++
++	po = pppox_sk(sk);
++	memcpy(addressing, &po->proto.pppoe, sizeof(*addressing));
++	sock_put(sk);
++	return 0;
++}
++EXPORT_SYMBOL_GPL(pppoe_channel_addressing_get);
++
+ static int pppoe_fill_forward_path(struct net_device_path_ctx *ctx,
+ 				   struct net_device_path *path,
+ 				   const struct ppp_channel *chan)
+--- a/include/linux/if_pppox.h
++++ b/include/linux/if_pppox.h
+@@ -90,7 +90,11 @@
+ extern int pptp_session_disable_offload_mode(__be16 peer_call_id,
+ 						     __be32 peer_ip_addr);
+ extern int pptp_register_gre_seq_offload_callback(pptp_gre_seq_offload_callback_t cb);
+-extern void pptp_unregister_gre_seq_offload_callback(void);
++extern int pptp_unregister_gre_seq_offload_callback(void);
++
++/* Return PPPoE channel specific addressing information */
++extern int pppoe_channel_addressing_get(struct ppp_channel *chan,
++					struct pppoe_opt *addressing);
+ extern void pppox_unbind_sock(struct sock *sk);/* delete ppp-channel binding */
+ extern int pppox_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg);
+ extern int pppox_compat_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg);

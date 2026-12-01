@@ -1,0 +1,548 @@
+--- a/include/linux/ppp_channel.h
++++ b/include/linux/ppp_channel.h
+@@ -19,6 +19,10 @@
+ #include <linux/skbuff.h>
+ #include <linux/poll.h>
+ #include <net/net_namespace.h>
++#include <linux/notifier.h>
++
++#define PPP_CHANNEL_DISCONNECT	0
++#define PPP_CHANNEL_CONNECT	1
+ 
+ struct net_device_path;
+ struct net_device_path_ctx;
+@@ -30,6 +34,16 @@
+ 	int	(*start_xmit)(struct ppp_channel *, struct sk_buff *);
+ 	/* Handle an ioctl call that has come in via /dev/ppp. */
+ 	int	(*ioctl)(struct ppp_channel *, unsigned int, unsigned long);
++	/* Get channel protocol type, one of PX_PROTO_XYZ or specific to
++	 * the channel subtype
++	 */
++	int	(*get_channel_protocol)(struct ppp_channel *);
++	/* Get channel protocol version */
++	int	(*get_channel_protocol_ver)(struct ppp_channel *);
++	/* Hold the channel from being destroyed */
++	void	(*hold)(struct ppp_channel *);
++	/* Release hold on the channel */
++	void	(*release)(struct ppp_channel *);
+ 	int	(*fill_forward_path)(struct net_device_path_ctx *,
+ 				     struct net_device_path *,
+ 				     const struct ppp_channel *);
+@@ -46,6 +60,30 @@
+ };
+ 
+ #ifdef __KERNEL__
++/* QCA NSS clients support: helpers exported by ppp_generic. */
++extern int ppp_is_multilink(struct net_device *dev);
++extern int __ppp_is_multilink(struct net_device *dev);
++extern bool ppp_is_xmit_locked(struct net_device *dev);
++extern bool ppp_is_cp_enabled(struct net_device *dev);
++extern int ppp_dev_index(struct ppp_channel *chan);
++extern int ppp_channel_get_protocol(struct ppp_channel *chan);
++extern int ppp_channel_get_proto_version(struct ppp_channel *chan);
++extern int ppp_hold_channels(struct net_device *dev,
++			     struct ppp_channel *channels[],
++			     unsigned int chan_sz);
++extern int __ppp_hold_channels(struct net_device *dev,
++			       struct ppp_channel *channels[],
++			       unsigned int chan_sz);
++extern void ppp_release_channels(struct ppp_channel *channels[],
++				 unsigned int chan_sz);
++extern void ppp_update_stats(struct net_device *dev, unsigned long rx_packets,
++			     unsigned long rx_bytes, unsigned long tx_packets,
++			     unsigned long tx_bytes, unsigned long rx_errors,
++			     unsigned long tx_errors, unsigned long rx_dropped,
++			     unsigned long tx_dropped);
++extern void ppp_channel_connection_register_notify(struct notifier_block *nb);
++extern void ppp_channel_connection_unregister_notify(struct notifier_block *nb);
++
+ /* Called by the channel when it can send some more data. */
+ extern void ppp_output_wakeup(struct ppp_channel *);
+ 
+--- a/drivers/net/ppp/ppp_generic.c
++++ b/drivers/net/ppp/ppp_generic.c
+@@ -255,6 +255,21 @@
+ #define seq_before(a, b)	((s32)((a) - (b)) < 0)
+ #define seq_after(a, b)		((s32)((a) - (b)) > 0)
+ 
++/* QCA NSS clients support: PPP channel connect/disconnect notifier. */
++RAW_NOTIFIER_HEAD(ppp_channel_connection_notifier_list);
++
++void ppp_channel_connection_register_notify(struct notifier_block *nb)
++{
++	raw_notifier_chain_register(&ppp_channel_connection_notifier_list, nb);
++}
++EXPORT_SYMBOL_GPL(ppp_channel_connection_register_notify);
++
++void ppp_channel_connection_unregister_notify(struct notifier_block *nb)
++{
++	raw_notifier_chain_unregister(&ppp_channel_connection_notifier_list, nb);
++}
++EXPORT_SYMBOL_GPL(ppp_channel_connection_unregister_notify);
++
+ /* Prototypes. */
+ static int ppp_unattached_ioctl(struct net *net, struct ppp_file *pf,
+ 			struct file *file, unsigned int cmd, unsigned long arg);
+@@ -2985,6 +3000,22 @@
+ 	return name;
+ }
+ 
++/* QCA NSS clients support: return the PPP net device index. */
++int ppp_dev_index(struct ppp_channel *chan)
++{
++	struct channel *pch = chan->ppp;
++	int ifindex = 0;
++
++	if (pch) {
++		read_lock_bh(&pch->upl);
++		if (pch->ppp && pch->ppp->dev)
++			ifindex = pch->ppp->dev->ifindex;
++		read_unlock_bh(&pch->upl);
++	}
++	return ifindex;
++}
++EXPORT_SYMBOL(ppp_dev_index);
++
+ 
+ /*
+  * Disconnect a channel from the generic layer.
+@@ -3499,6 +3530,7 @@
+ 	struct ppp_net *pn;
+ 	int ret = -ENXIO;
+ 	int hdrlen;
++	int notify = 0;
+ 
+ 	pn = ppp_pernet(pch->chan_net);
+ 
+@@ -3536,12 +3568,19 @@
+ 	pch->ppp = ppp;
+ 	refcount_inc(&ppp->file.refcnt);
+ 	ppp_unlock(ppp);
++	notify = 1;
+ 	ret = 0;
+ 
+  outl:
+ 	write_unlock_bh(&pch->upl);
+  out:
+ 	mutex_unlock(&pn->all_ppp_mutex);
++	if (notify && ppp && ppp->dev) {
++		dev_hold(ppp->dev);
++		raw_notifier_call_chain(&ppp_channel_connection_notifier_list,
++					PPP_CHANNEL_CONNECT, ppp->dev);
++		dev_put(ppp->dev);
++	}
+ 	return ret;
+ }
+ 
+@@ -3559,6 +3598,13 @@
+ 	pch->ppp = NULL;
+ 	write_unlock_bh(&pch->upl);
+ 	if (ppp) {
++		if (ppp->dev) {
++			dev_hold(ppp->dev);
++			raw_notifier_call_chain(&ppp_channel_connection_notifier_list,
++						PPP_CHANNEL_DISCONNECT, ppp->dev);
++			dev_put(ppp->dev);
++		}
++
+ 		/* remove it from the ppp unit's list */
+ 		ppp_lock(ppp);
+ 		list_del_rcu(&pch->clist);
+@@ -3650,6 +3696,196 @@
+ 	return idr_find(p, n);
+ }
+ 
++
++/* QCA NSS clients support: PPP helpers exported to loadable modules. */
++bool ppp_is_cp_enabled(struct net_device *dev)
++{
++	struct ppp *ppp;
++	bool flag;
++
++	if (!dev || dev->type != ARPHRD_PPP)
++		return false;
++
++	ppp = netdev_priv(dev);
++	ppp_lock(ppp);
++	flag = !!(ppp->xstate & SC_COMP_RUN) || !!(ppp->rstate & SC_DECOMP_RUN);
++	ppp_unlock(ppp);
++	return flag;
++}
++EXPORT_SYMBOL(ppp_is_cp_enabled);
++
++void ppp_update_stats(struct net_device *dev, unsigned long rx_packets,
++		      unsigned long rx_bytes, unsigned long tx_packets,
++		      unsigned long tx_bytes, unsigned long rx_errors,
++		      unsigned long tx_errors, unsigned long rx_dropped,
++		      unsigned long tx_dropped)
++{
++	struct ppp *ppp;
++	struct pcpu_sw_netstats *tstats;
++
++	if (!dev || dev->type != ARPHRD_PPP)
++		return;
++
++	ppp = netdev_priv(dev);
++
++	ppp_xmit_lock(ppp);
++	dev_sw_netstats_tx_add(ppp->dev, tx_packets, tx_bytes);
++	ppp->dev->stats.tx_errors += tx_errors;
++	ppp->dev->stats.tx_dropped += tx_dropped;
++	if (tx_packets)
++		ppp->last_xmit = jiffies;
++	ppp_xmit_unlock(ppp);
++
++	ppp_recv_lock(ppp);
++	tstats = this_cpu_ptr(ppp->dev->tstats);
++	u64_stats_update_begin(&tstats->syncp);
++	u64_stats_add(&tstats->rx_packets, rx_packets);
++	u64_stats_add(&tstats->rx_bytes, rx_bytes);
++	u64_stats_update_end(&tstats->syncp);
++	ppp->dev->stats.rx_errors += rx_errors;
++	ppp->dev->stats.rx_dropped += rx_dropped;
++	if (rx_packets)
++		ppp->last_recv = jiffies;
++	ppp_recv_unlock(ppp);
++}
++EXPORT_SYMBOL(ppp_update_stats);
++
++int ppp_is_multilink(struct net_device *dev)
++{
++	struct ppp *ppp;
++	unsigned int flags;
++
++	if (!dev || dev->type != ARPHRD_PPP)
++		return -1;
++
++	ppp = netdev_priv(dev);
++	ppp_lock(ppp);
++	flags = ppp->flags;
++	ppp_unlock(ppp);
++
++	return (flags & SC_MULTILINK) ? 1 : 0;
++}
++EXPORT_SYMBOL(ppp_is_multilink);
++
++int ppp_channel_get_protocol(struct ppp_channel *chan)
++{
++	if (!chan || !chan->ops || !chan->ops->get_channel_protocol)
++		return -1;
++
++	return chan->ops->get_channel_protocol(chan);
++}
++EXPORT_SYMBOL(ppp_channel_get_protocol);
++
++int ppp_channel_get_proto_version(struct ppp_channel *chan)
++{
++	if (!chan || !chan->ops || !chan->ops->get_channel_protocol_ver)
++		return -1;
++
++	return chan->ops->get_channel_protocol_ver(chan);
++}
++EXPORT_SYMBOL(ppp_channel_get_proto_version);
++
++int ppp_hold_channels(struct net_device *dev, struct ppp_channel *channels[],
++		      unsigned int chan_sz)
++{
++	struct ppp *ppp;
++	struct channel *pch;
++	int c = 0;
++
++	if (!dev || dev->type != ARPHRD_PPP)
++		return -1;
++
++	ppp = netdev_priv(dev);
++	ppp_lock(ppp);
++	list_for_each_entry(pch, &ppp->channels, clist) {
++		struct ppp_channel *chan = pch->chan;
++
++		if (!chan || !chan->ops || !chan->ops->hold)
++			continue;
++
++		if (c == chan_sz)
++			break;
++
++		chan->ops->hold(chan);
++		channels[c++] = chan;
++	}
++	ppp_unlock(ppp);
++	return c;
++}
++EXPORT_SYMBOL(ppp_hold_channels);
++
++void ppp_release_channels(struct ppp_channel *channels[], unsigned int chan_sz)
++{
++	unsigned int c;
++
++	for (c = 0; c < chan_sz; ++c) {
++		struct ppp_channel *chan = channels[c];
++
++		if (chan && chan->ops && chan->ops->release)
++			chan->ops->release(chan);
++	}
++}
++EXPORT_SYMBOL(ppp_release_channels);
++
++/* QCA NSS clients support: check if the PPP xmit lock is held. */
++bool ppp_is_xmit_locked(struct net_device *dev)
++{
++	struct ppp *ppp;
++
++	if (!dev || dev->type != ARPHRD_PPP)
++		return false;
++
++	ppp = netdev_priv(dev);
++	if (!ppp)
++		return false;
++
++	return spin_is_locked(&ppp->wlock);
++}
++EXPORT_SYMBOL(ppp_is_xmit_locked);
++
++/* QCA NSS clients support: lock-free multilink test.
++ * Caller must already hold ppp_lock (invoked under the PPP xmit lock).
++ */
++int __ppp_is_multilink(struct net_device *dev)
++{
++	struct ppp *ppp;
++
++	if (!dev || dev->type != ARPHRD_PPP)
++		return -1;
++
++	ppp = netdev_priv(dev);
++	return (ppp->flags & SC_MULTILINK) ? 1 : 0;
++}
++EXPORT_SYMBOL(__ppp_is_multilink);
++
++/* QCA NSS clients support: lock-free channel hold.
++ * Caller must already hold ppp_lock (invoked under the PPP xmit lock).
++ */
++int __ppp_hold_channels(struct net_device *dev, struct ppp_channel *channels[],
++			unsigned int chan_sz)
++{
++	struct ppp *ppp;
++	struct channel *pch;
++	int c = 0;
++
++	if (!dev || dev->type != ARPHRD_PPP)
++		return -1;
++
++	ppp = netdev_priv(dev);
++	list_for_each_entry(pch, &ppp->channels, clist) {
++		struct ppp_channel *chan = pch->chan;
++
++		if (!chan || !chan->ops || !chan->ops->hold)
++			continue;
++		if (c == chan_sz)
++			break;
++		chan->ops->hold(chan);
++		channels[c++] = chan;
++	}
++	return c;
++}
++EXPORT_SYMBOL(__ppp_hold_channels);
++
+ /* Module/initialization stuff */
+ 
+ module_init(ppp_init);
+--- a/drivers/net/ppp/pppoe.c
++++ b/drivers/net/ppp/pppoe.c
+@@ -1000,8 +1000,32 @@
+ 	return 0;
+ }
+ 
++static void pppoe_hold_chan(struct ppp_channel *chan)
++{
++	struct sock *sk = (struct sock *)chan->private;
++
++	if (sk)
++		sock_hold(sk);
++}
++
++static void pppoe_release_chan(struct ppp_channel *chan)
++{
++	struct sock *sk = (struct sock *)chan->private;
++
++	if (sk)
++		sock_put(sk);
++}
++
++static int pppoe_get_channel_protocol(struct ppp_channel *chan)
++{
++	return PX_PROTO_OE;
++}
++
+ static const struct ppp_channel_ops pppoe_chan_ops = {
+ 	.start_xmit = pppoe_xmit,
++	.get_channel_protocol = pppoe_get_channel_protocol,
++	.hold = pppoe_hold_chan,
++	.release = pppoe_release_chan,
+ 	.fill_forward_path = pppoe_fill_forward_path,
+ };
+ 
+--- a/drivers/net/ppp/pptp.c
++++ b/drivers/net/ppp/pptp.c
+@@ -608,9 +608,33 @@
+ 	return err;
+ }
+ 
++static void pptp_hold_chan(struct ppp_channel *chan)
++{
++	struct sock *sk = (struct sock *)chan->private;
++
++	if (sk)
++		sock_hold(sk);
++}
++
++static void pptp_release_chan(struct ppp_channel *chan)
++{
++	struct sock *sk = (struct sock *)chan->private;
++
++	if (sk)
++		sock_put(sk);
++}
++
++static int pptp_get_channel_protocol(struct ppp_channel *chan)
++{
++	return PX_PROTO_PPTP;
++}
++
+ static const struct ppp_channel_ops pptp_chan_ops = {
+ 	.start_xmit = pptp_xmit,
+ 	.ioctl      = pptp_ppp_ioctl,
++	.get_channel_protocol = pptp_get_channel_protocol,
++	.hold = pptp_hold_chan,
++	.release = pptp_release_chan,
+ };
+ 
+ static struct proto pptp_sk_proto __read_mostly = {
+--- a/net/l2tp/l2tp_ppp.c
++++ b/net/l2tp/l2tp_ppp.c
+@@ -124,8 +124,17 @@
+ 
+ static int pppol2tp_xmit(struct ppp_channel *chan, struct sk_buff *skb);
+ 
++static void pppol2tp_hold_chan(struct ppp_channel *chan);
++static void pppol2tp_release_chan(struct ppp_channel *chan);
++static int pppol2tp_get_channel_protocol(struct ppp_channel *chan);
++static int pppol2tp_get_channel_protocol_ver(struct ppp_channel *chan);
++
+ static const struct ppp_channel_ops pppol2tp_chan_ops = {
+ 	.start_xmit =  pppol2tp_xmit,
++	.get_channel_protocol = pppol2tp_get_channel_protocol,
++	.get_channel_protocol_ver = pppol2tp_get_channel_protocol_ver,
++	.hold = pppol2tp_hold_chan,
++	.release = pppol2tp_release_chan,
+ };
+ 
+ static const struct proto_ops pppol2tp_ops;
+@@ -163,6 +172,91 @@
+ 	return session;
+ }
+ 
++static void pppol2tp_hold_chan(struct ppp_channel *chan)
++{
++	struct sock *sk = (struct sock *)chan->private;
++
++	if (sk)
++		sock_hold(sk);
++}
++
++static void pppol2tp_release_chan(struct ppp_channel *chan)
++{
++	struct sock *sk = (struct sock *)chan->private;
++
++	if (sk)
++		sock_put(sk);
++}
++
++static int pppol2tp_get_channel_protocol(struct ppp_channel *chan)
++{
++	return PX_PROTO_OL2TP;
++}
++
++static int pppol2tp_get_channel_protocol_ver(struct ppp_channel *chan)
++{
++	struct sock *sk;
++	struct l2tp_session *session;
++	struct l2tp_tunnel *tunnel;
++	int version = -1;
++
++	if (!chan || !chan->private)
++		return -1;
++
++	sk = (struct sock *)chan->private;
++	session = pppol2tp_sock_to_session(sk);
++	if (!session)
++		return -1;
++
++	tunnel = session->tunnel;
++	if (tunnel)
++		version = tunnel->version;
++
++	sock_put(sk);
++	return version;
++}
++
++/* QCA NSS ECM support: fetch L2TP tunnel/session addressing info. */
++static int pppol2tp_get_addressing(struct ppp_channel *chan,
++				   struct pppol2tp_common_addr *addr)
++{
++	struct sock *sk = (struct sock *)chan->private;
++	struct l2tp_session *session;
++	struct l2tp_tunnel *tunnel;
++	struct inet_sock *inet;
++	int err = -ENXIO;
++
++	session = pppol2tp_sock_to_session(sk);
++	if (!session)
++		return err;
++
++	tunnel = session->tunnel;
++	if (!tunnel) {
++		sock_put(sk);
++		return err;
++	}
++	inet = inet_sk(tunnel->sock);
++
++	addr->local_tunnel_id = tunnel->tunnel_id;
++	addr->remote_tunnel_id = tunnel->peer_tunnel_id;
++	addr->local_session_id = session->session_id;
++	addr->remote_session_id = session->peer_session_id;
++	addr->local_addr.sin_port = inet->inet_sport;
++	addr->remote_addr.sin_port = inet->inet_dport;
++	addr->local_addr.sin_addr.s_addr = inet->inet_saddr;
++	addr->remote_addr.sin_addr.s_addr = inet->inet_daddr;
++
++	sock_put(sk);
++	return 0;
++}
++
++int pppol2tp_channel_addressing_get(struct ppp_channel *chan,
++				    struct pppol2tp_common_addr *addr)
++{
++	return pppol2tp_get_addressing(chan, addr);
++}
++EXPORT_SYMBOL(pppol2tp_channel_addressing_get);
++
+ /*****************************************************************************
+  * Receive data handling
+  *****************************************************************************/
+--- a/include/linux/if_pppol2tp.h
++++ b/include/linux/if_pppol2tp.h
+@@ -12,4 +12,15 @@
+ #include <linux/in6.h>
+ #include <uapi/linux/if_pppol2tp.h>
+ 
++/* QCA NSS ECM support: L2TP channel addressing info. */
++struct pppol2tp_common_addr {
++	int tunnel_version;
++	__u32 local_tunnel_id, remote_tunnel_id;
++	__u32 local_session_id, remote_session_id;
++	struct sockaddr_in local_addr, remote_addr;
++};
++
++extern int pppol2tp_channel_addressing_get(struct ppp_channel *chan,
++					   struct pppol2tp_common_addr *addr);
++
+ #endif

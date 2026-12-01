@@ -1,9 +1,9 @@
 --- a/include/linux/if_bridge.h
 +++ b/include/linux/if_bridge.h
-@@ -71,6 +71,9 @@ void brioctl_set(int (*hook)(struct net
+@@ -97,6 +97,9 @@ void brioctl_set(int (*hook)(struct net
+ void brioctl_set(int (*hook)(struct net *net, unsigned int cmd,
  			     void __user *uarg));
- int br_ioctl_call(struct net *net, struct net_bridge *br, unsigned int cmd,
- 		  struct ifreq *ifr, void __user *uarg);
+ int br_ioctl_call(struct net *net, unsigned int cmd, void __user *uarg);
 +extern void br_dev_update_stats(struct net_device *dev,
 +				struct rtnl_link_stats64 *nlstats);
 +extern bool br_is_hairpin_enabled(struct net_device *dev);
@@ -66,7 +66,7 @@
  extern u16 vlan_dev_vlan_id(const struct net_device *dev);
  extern __be16 vlan_dev_vlan_proto(const struct net_device *dev);
  
-@@ -236,6 +239,12 @@ extern void vlan_vids_del_by_dev(struct
+@@ -236,6 +236,12 @@ extern void vlan_vids_del_by_dev(struct
  extern bool vlan_uses_dev(const struct net_device *dev);
  
  #else
@@ -76,9 +76,9 @@
 +
 +} /* QCA NSS ECM support */
 +
- static inline struct net_device *
- __vlan_find_dev_deep_rcu(struct net_device *real_dev,
- 		     __be16 vlan_proto, u16 vlan_id)
+ static inline bool is_vlan_dev(const struct net_device *dev)
+ {
+ 	return false;
 --- a/include/linux/netdevice.h
 +++ b/include/linux/netdevice.h
 @@ -2933,6 +2933,10 @@ enum netdev_cmd {

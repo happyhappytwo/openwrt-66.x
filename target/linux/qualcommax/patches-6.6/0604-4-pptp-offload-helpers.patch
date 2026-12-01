@@ -1,0 +1,217 @@
+--- a/include/linux/if_pppox.h
++++ b/include/linux/if_pppox.h
+@@ -36,7 +36,12 @@
+ 	u32 ack_sent, ack_recv;
+ 	u32 seq_sent, seq_recv;
+ 	int ppp_flags;
++	bool pptp_offload_mode;
+ };
++
++/* PPTP client GRE sequence-number offload callback. */
++typedef int (*pptp_gre_seq_offload_callback_t)(struct sk_buff *skb,
++						    struct net_device *pptp_dev);
+ #include <net/sock.h>
+ 
+ struct pppox_sock {
+@@ -76,6 +81,18 @@
+ 
+ extern int register_pppox_proto(int proto_num, const struct pppox_proto *pp);
+ extern void unregister_pppox_proto(int proto_num);
++
++/* QCA NSS clients support: PPTP offload helpers exported by pptp.ko. */
++extern void pptp_channel_addressing_get(struct pptp_opt *opt,
++					struct ppp_channel *chan);
++extern int pptp_session_enable_offload_mode(__be16 peer_call_id,
++						    __be32 peer_ip_addr);
++extern int pptp_session_disable_offload_mode(__be16 peer_call_id,
++						     __be32 peer_ip_addr);
++extern int pptp_session_find(struct pptp_opt *opt, __be16 peer_call_id,
++			     __be32 peer_ip_addr);
++extern int pptp_register_gre_seq_offload_callback(pptp_gre_seq_offload_callback_t cb);
++extern void pptp_unregister_gre_seq_offload_callback(void);
+ extern void pppox_unbind_sock(struct sock *sk);/* delete ppp-channel binding */
+ extern int pppox_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg);
+ extern int pppox_compat_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg);
+--- a/drivers/net/ppp/pptp.c
++++ b/drivers/net/ppp/pptp.c
+@@ -50,6 +50,8 @@
+ static const struct ppp_channel_ops pptp_chan_ops;
+ static const struct proto_ops pptp_ops;
+ 
++static pptp_gre_seq_offload_callback_t __rcu pptp_gre_offload_xmit_cb;
++
+ static struct pppox_sock *lookup_chan(u16 call_id, __be32 s_addr)
+ {
+ 	struct pppox_sock *sock;
+@@ -91,6 +93,135 @@
+ 	return i < MAX_CALLID;
+ }
+ 
++
++/* QCA NSS clients support: PPTP offload helpers. */
++static struct pppox_sock *lookup_session_dst_sock(u16 call_id, __be32 d_addr)
++{
++	struct pppox_sock *sock;
++	int i = 1;
++
++	rcu_read_lock();
++	for_each_set_bit_from(i, callid_bitmap, MAX_CALLID) {
++		sock = rcu_dereference(callid_sock[i]);
++		if (!sock)
++			continue;
++		if (sock->proto.pptp.dst_addr.call_id == call_id &&
++		    sock->proto.pptp.dst_addr.sin_addr.s_addr == d_addr) {
++			sock_hold(sk_pppox(sock));
++			rcu_read_unlock();
++			return sock;
++		}
++	}
++	rcu_read_unlock();
++	return NULL;
++}
++
++/* QCA NSS clients support: look up a PPTP session by peer call id + IP. */
++int pptp_session_find(struct pptp_opt *opt, __be16 peer_call_id,
++		      __be32 peer_ip_addr)
++{
++	struct pppox_sock *sock;
++
++	if (!opt)
++		return -EINVAL;
++
++	sock = lookup_session_dst_sock(ntohs(peer_call_id), peer_ip_addr);
++	if (!sock)
++		return -EINVAL;
++
++	memcpy(opt, &sock->proto.pptp, sizeof(*opt));
++	sock_put(sk_pppox(sock));
++	return 0;
++}
++EXPORT_SYMBOL_GPL(pptp_session_find);
++
++void pptp_channel_addressing_get(struct pptp_opt *opt, struct ppp_channel *chan)
++{
++	struct sock *sk;
++	struct pppox_sock *po;
++
++	if (!opt || !chan || !chan->private)
++		return;
++
++	sk = (struct sock *)chan->private;
++	sock_hold(sk);
++	if (unlikely(sock_flag(sk, SOCK_DEAD) ||
++		     !(sk->sk_state & PPPOX_CONNECTED))) {
++		sock_put(sk);
++		return;
++	}
++
++	po = pppox_sk(sk);
++	memcpy(opt, &po->proto.pptp, sizeof(*opt));
++	sock_put(sk);
++}
++EXPORT_SYMBOL_GPL(pptp_channel_addressing_get);
++
++static int pptp_set_offload_mode(bool accel_mode, __be16 peer_call_id,
++				 __be32 peer_ip_addr)
++{
++	struct pppox_sock *sock;
++
++	sock = lookup_session_dst_sock(ntohs(peer_call_id), peer_ip_addr);
++	if (!sock)
++		return -EINVAL;
++
++	sock->proto.pptp.pptp_offload_mode = accel_mode;
++	sock_put(sk_pppox(sock));
++	return 0;
++}
++
++int pptp_session_enable_offload_mode(__be16 peer_call_id, __be32 peer_ip_addr)
++{
++	return pptp_set_offload_mode(true, peer_call_id, peer_ip_addr);
++}
++EXPORT_SYMBOL_GPL(pptp_session_enable_offload_mode);
++
++int pptp_session_disable_offload_mode(__be16 peer_call_id, __be32 peer_ip_addr)
++{
++	return pptp_set_offload_mode(false, peer_call_id, peer_ip_addr);
++}
++EXPORT_SYMBOL_GPL(pptp_session_disable_offload_mode);
++
++static int pptp_client_skb_xmit(struct sk_buff *skb, struct net_device *pptp_dev)
++{
++	pptp_gre_seq_offload_callback_t cb;
++	int ret;
++
++	rcu_read_lock();
++	cb = rcu_dereference(pptp_gre_offload_xmit_cb);
++	if (!cb) {
++		rcu_read_unlock();
++		return -1;
++	}
++	ret = cb(skb, pptp_dev);
++	rcu_read_unlock();
++	return ret;
++}
++
++int pptp_register_gre_seq_offload_callback(pptp_gre_seq_offload_callback_t cb)
++{
++	pptp_gre_seq_offload_callback_t old;
++
++	rcu_read_lock();
++	old = rcu_dereference(pptp_gre_offload_xmit_cb);
++	if (old) {
++		rcu_read_unlock();
++		return -1;
++	}
++	rcu_assign_pointer(pptp_gre_offload_xmit_cb, cb);
++	rcu_read_unlock();
++	return 0;
++}
++EXPORT_SYMBOL_GPL(pptp_register_gre_seq_offload_callback);
++
++int pptp_unregister_gre_seq_offload_callback(void)
++{
++	rcu_assign_pointer(pptp_gre_offload_xmit_cb, NULL);
++	return 0;
++}
++EXPORT_SYMBOL_GPL(pptp_unregister_gre_seq_offload_callback);
++
+ static int add_chan(struct pppox_sock *sock,
+ 		    struct pptp_addr *sa)
+ {
+@@ -260,7 +391,24 @@
+ 	ip_select_ident(net, skb, NULL);
+ 	ip_send_check(iph);
+ 
+-	ip_local_out(net, skb->sk, skb);
++	if (!opt->pptp_offload_mode) {
++		ip_local_out(net, skb->sk, skb);
++		return 1;
++	} else {
++		struct net_device *pptp_dev;
++		int ifindex = ppp_dev_index(chan);
++		int ret;
++
++		if (skb->skb_iif)
++			skb->skb_iif = ifindex;
++		pptp_dev = dev_get_by_index(&init_net, ifindex);
++		if (!pptp_dev)
++			goto tx_error;
++		ret = pptp_client_skb_xmit(skb, pptp_dev);
++		dev_put(pptp_dev);
++		if (ret < 0)
++			goto tx_error;
++	}
+ 	return 1;
+ 
+ tx_error:
+@@ -318,6 +466,9 @@
+ 		goto drop;
+ 
+ 	payload = skb->data + headersize;
++	if (opt->pptp_offload_mode)
++		goto allow_packet;
++
+ 	/* check for expected sequence number */
+ 	if (seq < opt->seq_recv + 1 || WRAPPED(opt->seq_recv, seq)) {
+ 		if ((payload[0] == PPP_ALLSTATIONS) && (payload[1] == PPP_UI) &&

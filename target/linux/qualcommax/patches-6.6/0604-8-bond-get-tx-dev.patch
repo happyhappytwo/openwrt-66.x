@@ -1,0 +1,119 @@
+--- a/include/net/bonding.h
++++ b/include/net/bonding.h
+@@ -800,4 +800,10 @@
+ extern int bond_register_cb(struct bond_cb *cb);
+ extern void bond_unregister_cb(void);
+ 
++/* QCA NSS ECM bonding support: select TX slave for LAG offload. */
++extern struct net_device *bond_get_tx_dev(struct sk_buff *skb, uint8_t *src_mac,
++						 uint8_t *dst_mac, void *src, void *dst,
++						 uint16_t protocol, struct net_device *bond_dev,
++						 __be16 *layer4hdr);
++
+ #endif /* _NET_BONDING_H */
+--- a/drivers/net/bonding/bond_3ad.c
++++ b/drivers/net/bonding/bond_3ad.c
+@@ -2826,3 +2826,103 @@
+ 
+ 	return 0;
+ }
++
++/* QCA NSS ECM bonding support - Start */
++/* bond_get_tx_dev - Select the TX slave for LAG offload.
++ *
++ * ECM calls this with skb == NULL and provides the L2/L3 addresses.
++ * Supports balance-xor (BOND_MODE_XOR) and 802.3ad (BOND_MODE_8023AD).
++ *
++ * Returns a valid slave net_device, or NULL for unsupported modes / no slave.
++ */
++struct net_device *bond_get_tx_dev(struct sk_buff *skb, uint8_t *src_mac,
++						 u8 *dst_mac, void *src, void *dst,
++						 uint16_t protocol, struct net_device *bond_dev,
++						 __be16 *layer4hdr)
++{
++	struct bonding *bond;
++	struct list_head *iter;
++	struct slave *slave, *chosen = NULL;
++	struct ad_info ad_info;
++	u32 hash = 0;
++	int slave_agg_no = 0, agg_id = 0;
++	bool is_8023ad;
++
++	if (!bond_dev)
++		return NULL;
++	if (!((bond_dev->priv_flags & IFF_BONDING) &&
++	      (bond_dev->flags & IFF_MASTER)))
++		return NULL;
++
++	bond = netdev_priv(bond_dev);
++	is_8023ad = (bond->params.mode == BOND_MODE_8023AD);
++	if (bond->params.mode != BOND_MODE_XOR && !is_8023ad)
++		return NULL;
++
++	/* 8023ad: restrict to the active aggregator */
++	if (is_8023ad) {
++		if (__bond_3ad_get_active_agg_info(bond, &ad_info))
++			return NULL;
++		if (!ad_info.ports)
++			return NULL;
++		agg_id = ad_info.aggregator_id;
++	}
++
++	/* Compute a deterministic hash from L2/L3 addresses (skb is NULL).
++	 * Layer2: last byte of MACs; L3: fold in source/dest addresses.
++	 */
++	if (src_mac && dst_mac)
++		hash = dst_mac[5] ^ src_mac[5];
++	if (src && dst) {
++		const u32 *s = (const u32 *)src;
++		const u32 *d = (const u32 *)dst;
++		if (protocol == htons(ETH_P_IP)) {
++			hash ^= s[0] ^ d[0];
++		} else if (protocol == htons(ETH_P_IPV6)) {
++			int i;
++			for (i = 0; i < 4; i++)
++				hash ^= s[i] ^ d[i];
++		}
++	}
++	if (layer4hdr)
++		hash ^= (__force u32)*layer4hdr;
++	hash ^= hash >> 16;
++	hash ^= hash >> 8;
++	slave_agg_no = (int)(hash);
++	if (slave_agg_no < 0)
++		slave_agg_no = -slave_agg_no;
++
++	/* Walk slaves, skipping those not in the active aggregator (8023ad).
++	 * Pick the slave at hash index, or the first tx-capable one otherwise.
++	 */
++	if (is_8023ad) {
++		int n = 0;
++		bond_for_each_slave_rcu(bond, slave, iter) {
++			if (SLAVE_AD_INFO(slave)->aggregator.aggregator_identifier != agg_id)
++				continue;
++			if (!bond_slave_can_tx(slave))
++				continue;
++			if (n++ == (slave_agg_no % ad_info.ports))
++				return slave->dev;
++			if (!chosen)
++				chosen = slave;
++		}
++	} else {
++		int n = 0;
++		s32 cnt = READ_ONCE(bond->slave_cnt);
++		if (cnt <= 0)
++			return NULL;
++		bond_for_each_slave_rcu(bond, slave, iter) {
++			if (!bond_slave_can_tx(slave))
++				continue;
++			if (n++ == (slave_agg_no % cnt))
++				return slave->dev;
++			if (!chosen)
++				chosen = slave;
++		}
++	}
++	return chosen ? chosen->dev : NULL;
++}
++EXPORT_SYMBOL(bond_get_tx_dev);
++/* QCA NSS ECM bonding support - End */
++

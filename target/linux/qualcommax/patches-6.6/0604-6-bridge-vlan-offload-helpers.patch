@@ -1,0 +1,188 @@
+--- a/include/linux/if_bridge.h
++++ b/include/linux/if_bridge.h
+@@ -151,6 +151,11 @@
+ bool br_mst_enabled(const struct net_device *dev);
+ int br_mst_get_info(const struct net_device *dev, u16 msti, unsigned long *vids);
+ int br_mst_get_state(const struct net_device *dev, u16 msti, u8 *state);
++extern struct net_device *br_fdb_find_vid_by_mac(struct net_device *dev, u8 *mac, u16 *vid);
++extern int br_dev_is_vlan_filter_enabled(struct net_device *dev);
++extern int br_vlan_update_stats(struct net_device *dev, u32 vid,
++				u64 rx_bytes, u64 rx_packets,
++				u64 tx_bytes, u64 tx_packets);
+ #else
+ static inline bool br_vlan_enabled(const struct net_device *dev)
+ {
+@@ -196,6 +201,21 @@
+ }
+ static inline int br_mst_get_state(const struct net_device *dev, u16 msti,
+ 				   u8 *state)
++{
++	return -EINVAL;
++}
++
++static inline struct net_device *br_fdb_find_vid_by_mac(struct net_device *dev, u8 *mac, u16 *vid)
++{
++	return NULL;
++}
++static inline int br_dev_is_vlan_filter_enabled(struct net_device *dev)
++{
++	return -EINVAL;
++}
++static inline int br_vlan_update_stats(struct net_device *dev, u32 vid,
++				       u64 rx_bytes, u64 rx_packets,
++				       u64 tx_bytes, u64 tx_packets)
+ {
+ 	return -EINVAL;
+ }
+--- a/net/bridge/br_vlan.c
++++ b/net/bridge/br_vlan.c
+@@ -2320,3 +2320,149 @@
+ {
+ 	rtnl_unregister_many(br_vlan_rtnl_msg_handlers);
+ }
++
++/* QCA NSS ECM offload support - Start */
++/*
++ * br_dev_is_vlan_filter_enabled()
++ * Returns 0 when device (port or bridge) has a valid bridge vlan filter
++ * configuration, error otherwise. Caller must hold rcu_read_lock().
++ */
++int br_dev_is_vlan_filter_enabled(struct net_device *dev)
++{
++	struct net_bridge_port *p;
++	struct net_bridge_vlan_group *vg = NULL;
++	struct net_device *master = NULL;
++
++	if (!dev)
++		return -ENODEV;
++
++	if (netif_is_bridge_master(dev)) {
++		if (!br_vlan_enabled(dev))
++			return -ENOENT;
++		vg = br_vlan_group(netdev_priv(dev));
++	} else if (dev->priv_flags & IFF_BRIDGE_PORT) {
++		master = netdev_master_upper_dev_get_rcu(dev);
++		if (!master)
++			return -EINVAL;
++		if (!br_vlan_enabled(master))
++			return -ENOENT;
++		p = br_port_get_rcu(dev);
++		if (p)
++			vg = nbp_vlan_group(p);
++	} else {
++		return -EINVAL;
++	}
++
++	if (vg && vg->num_vlans)
++		return 0;
++
++	return -ENXIO;
++}
++EXPORT_SYMBOL_GPL(br_dev_is_vlan_filter_enabled);
++
++/*
++ * br_fdb_find_vid_by_mac()
++ * Look up the bridge fdb for mac, return the associated port device and
++ * write the vlan id to *vid. dev_hold() is taken on the returned device;
++ * caller must release it. Caller must hold rcu_read_lock().
++ */
++struct net_device *br_fdb_find_vid_by_mac(struct net_device *dev, u8 *mac, u16 *vid)
++{
++	struct net_bridge *br;
++	struct net_bridge_fdb_entry *f;
++	struct net_device *netdev = NULL;
++
++	if (!mac)
++		return NULL;
++	if (!dev || !netif_is_bridge_master(dev))
++		return NULL;
++
++	br = netdev_priv(dev);
++	if (!br)
++		return NULL;
++
++	hlist_for_each_entry_rcu(f, &br->fdb_list, fdb_node) {
++		if (ether_addr_equal(f->key.addr.addr, mac)) {
++			*vid = f->key.vlan_id;
++			if (f->dst) {
++				netdev = f->dst->dev;
++				dev_hold(netdev);
++				break;
++			}
++		}
++	}
++	return netdev;
++}
++EXPORT_SYMBOL_GPL(br_fdb_find_vid_by_mac);
++
++/*
++ * br_vlan_update_stats()
++ * Update bridge VLAN filter statistics for master or port device.
++ */
++int br_vlan_update_stats(struct net_device *dev, u32 vid,
++			 u64 rx_bytes, u64 rx_packets,
++			 u64 tx_bytes, u64 tx_packets)
++{
++	struct net_bridge_port *p;
++	struct net_bridge_vlan *v;
++	struct pcpu_sw_netstats *stats;
++	const struct net_bridge *br;
++	struct net_bridge_vlan_group *vg;
++	struct net_device *brdev;
++
++	if (!dev)
++		return -ENODEV;
++	if (!netif_is_bridge_port(dev) && !netif_is_bridge_master(dev))
++		return -EINVAL;
++
++	rcu_read_lock();
++
++	brdev = dev;
++	if (!netif_is_bridge_master(dev)) {
++		brdev = netdev_master_upper_dev_get_rcu(dev);
++		if (!brdev) {
++			rcu_read_unlock();
++			return -EPERM;
++		}
++	}
++
++	br = netdev_priv(brdev);
++	if (!br || !br_opt_get(br, BROPT_VLAN_STATS_ENABLED)) {
++		rcu_read_unlock();
++		return -EINVAL;
++	}
++
++	p = br_port_get_rcu(dev);
++	if (p)
++		vg = nbp_vlan_group_rcu(p);
++	else if (netif_is_bridge_master(dev))
++		vg = br_vlan_group(netdev_priv(dev));
++	else {
++		rcu_read_unlock();
++		return -EINVAL;
++	}
++
++	if (!vg) {
++		rcu_read_unlock();
++		return -ENXIO;
++	}
++
++	v = br_vlan_find(vg, vid);
++	if (!v || !br_vlan_should_use(v)) {
++		rcu_read_unlock();
++		return -ENOENT;
++	}
++
++	stats = this_cpu_ptr(v->stats);
++	u64_stats_update_begin(&stats->syncp);
++	u64_stats_add(&stats->rx_bytes, rx_bytes);
++	u64_stats_add(&stats->rx_packets, rx_packets);
++	u64_stats_add(&stats->tx_bytes, tx_bytes);
++	u64_stats_add(&stats->tx_packets, tx_packets);
++	u64_stats_update_end(&stats->syncp);
++
++	rcu_read_unlock();
++	return 0;
++}
++EXPORT_SYMBOL_GPL(br_vlan_update_stats);
++/* QCA NSS ECM offload support - End */
